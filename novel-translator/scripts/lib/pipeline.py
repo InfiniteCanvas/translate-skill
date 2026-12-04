@@ -12,7 +12,8 @@ lines against read-only context, splices them into the draft, and re-enters
 at VALIDATE, so the patched chapter is re-verified whole. Anything the
 selector cannot target safely, and every patch that fails, falls back to the
 full-chapter retry. The patch budget (patch_max_attempts) is per full
-TRANSLATE attempt and resets only in the shared failure tail.
+TRANSLATE attempt: a running chapter resets it in the shared failure tail,
+and a state loaded at TRANSLATE starts with it at zero.
 
 Progress is persisted in draft/<stem>.state.json after every stage, so an
 interrupted chapter resumes at the failed stage instead of restarting, and a
@@ -1364,8 +1365,11 @@ def _select_patch_targets(verdict: Any, src_lines: list[str], cfg: dict,
     issue (a line-alignment defect moves text between lines, which a splice
     cannot repair); whenever an actionable issue is not anchored to a real,
     non-empty source line (a non-int or bool `line`, line 0, out of range,
-    or an empty source line); whenever a reason cites no line, line 0, or a
-    line absent from every issue (the reason is systemic); and whenever the
+    or an empty source line); whenever a reason cites no line, a line outside
+    1..N, no line with a non-empty source, a non-empty line absent from every
+    issue, or an empty line that does not lie between two of its cited
+    non-empty lines (the reason is systemic -- an empty line inside a cited
+    range is only a paragraph separator); and whenever the
     targets exceed patch_max_lines, the patch_max_fraction share of the
     non-empty source lines, or the translator's pack cap.
 
@@ -1415,7 +1419,13 @@ def _select_patch_targets(verdict: Any, src_lines: list[str], cfg: dict,
         cited = _cited_lines(text, n)
         if not cited:
             return None
-        if any(c < 1 or c not in issue_lines for c in cited):
+        if any(c < 1 or c > n for c in cited):
+            return None
+        anchored = [c for c in cited if src_lines[c - 1].strip()]
+        if not anchored or any(c not in issue_lines for c in anchored):
+            return None
+        lo, hi = min(anchored), max(anchored)
+        if any(not lo < c < hi for c in cited if not src_lines[c - 1].strip()):
             return None
     targets = sorted({item["line"] for item in actionable})
     if not targets or len(targets) > int(_cfg_value(cfg, "patch_max_lines")):
@@ -1435,22 +1445,24 @@ def _build_patch_windows(src_lines: list[str], cur_lines: list[str],
     """The read-only context spans around the targets, 1-based and inclusive.
 
     Each target t extends left and right until that side includes `window`
-    NON-EMPTY source lines, or reaches the chapter edge; empty lines met on
-    the way are part of the span (they carry their own line numbers) but do
-    not count toward the window. Spans merge when the next one starts at or
-    before the previous end + 1, so touching and overlapping windows become
-    one."""
+    NON-EMPTY source lines, reaches the chapter edge, or spans 3 * `window`
+    lines; empty lines met on the way are part of the span (they carry their
+    own line numbers) but do not count toward the window, and the raw-line
+    cap keeps a long run of empty lines from widening the prompt without
+    bound. Spans merge when the next one starts at or before the previous
+    end + 1, so touching and overlapping windows become one."""
     n = len(src_lines)
     w = max(0, int(window))
+    reach = 3 * w
     spans: list[tuple[int, int]] = []
     for t in sorted(set(targets)):
         start, seen = t, 0
-        while start > 1 and seen < w:
+        while start > 1 and seen < w and t - start < reach:
             start -= 1
             if src_lines[start - 1].strip():
                 seen += 1
         end, seen = t, 0
-        while end < n and seen < w:
+        while end < n and seen < w and end - t < reach:
             end += 1
             if src_lines[end - 1].strip():
                 seen += 1
@@ -2094,7 +2106,7 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
     tpl_glossary_merge = _load_template(templates_dir, "glossary_merge.md")
     tpl_glossary_cleanup = _load_template(templates_dir, "glossary_cleanup.md")
     tpl_faithfulness = _load_template(templates_dir, "faithfulness.md")
-    faith_anchored = '"issues"' in tpl_faithfulness
+    faith_anchored = '"issues": [' in tpl_faithfulness
     tpl_tn_generate = _load_template(templates_dir, "tn_generate.md")
 
     max_attempts = int(_cfg_value(cfg, "max_attempts"))
@@ -2168,13 +2180,16 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
 
     def log_escalation(reason: str, detail: str = "") -> None:
         """One patch_escalated event, and its console line, for the full
-        attempt that entered PATCH and is leaving the targeted path for the
-        full-chapter retry. `reason` is one of PATCH_ESCALATION_REASONS."""
+        attempt that entered PATCH and is leaving the targeted path -- for
+        the full-chapter retry, or, on `whipsaw`, for the needs-review stop.
+        `reason` is one of PATCH_ESCALATION_REASONS."""
         logger.log_event(project_dir, {
             "event": "patch_escalated", "chapter": file,
             "attempt": int(state["attempt"]) + 1, "reason": reason,
             **({"detail": detail} if detail else {})})
-        print(f"{tag} [warn] patch escalated ({reason}) - full retranslation")
+        outcome = ("chapter stops for review" if reason == "whipsaw"
+                   else "full retranslation")
+        print(f"{tag} [warn] patch escalated ({reason}) - {outcome}")
 
     def log_result(kind: str, **fields: Any) -> None:
         """The pipeline's reading of ONE model output: the verdict it
@@ -2655,7 +2670,8 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                     continue
 
         if failed_stage is None and start_idx == _STAGE_IDX["PATCH"] and (
-                not faith_anchored or _patching_disabled(cfg)):
+                not faith_anchored or _patching_disabled(cfg)
+                or patch_round() >= int(_cfg_value(cfg, "patch_max_attempts"))):
             log_escalation("disabled")
             state.pop("patch", None)
             failed_stage = "FAITH"
@@ -2848,6 +2864,8 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                 log_escalation("validate")
             elif faith_errored:
                 log_escalation("faith_error")
+            elif not faith_anchored or _patching_disabled(cfg):
+                log_escalation("disabled")
             elif patch_round() >= int(_cfg_value(cfg, "patch_max_attempts")):
                 log_escalation("exhausted")
             else:

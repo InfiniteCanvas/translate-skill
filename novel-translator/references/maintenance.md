@@ -502,8 +502,9 @@ What the retry loop then does with a confirmation is policy, not report:
 - **`keep`** — `[warn] ... needs a human decision` and nothing else: the
   entry stands, the loop gives up at the cap as before.
 - **A compliance oscillation ("term whipsaw")** — independent of the
-  investigation and free to detect: every FAITH failure records the terms
-  the attempt declined (`term_declines` trace event, kept in chapter state).
+  investigation and free to detect: every full attempt's first FAITH
+  failure records the terms the attempt declined (`term_declines` trace
+  event, kept in chapter state); a patch round's rejection records nothing.
   A term declined, then complied-with under a failing review, then declined
   again means two authorities disagree about the referent and no attempt can
   win. The chapter stops immediately — `[FAIL] glossary pin contested:
@@ -564,7 +565,8 @@ unchanged, an error inside the stage, and a patched draft that fails
 VALIDATE, whose review errors, or that is rejected again and cannot be
 patched all fall back to the full retranslation the chapter always had.
 Every such fallback once a chapter reached PATCH is announced as `[warn]
-patch escalated (<reason>) - full retranslation` with exactly one
+patch escalated (<reason>) - full retranslation` (the defensive `whipsaw`
+reason ends `- chapter stops for review` instead) with exactly one
 `patch_escalated` trace event per full attempt; a patched draft that passes
 logs `patch_resolved` instead, and a chapter that never reached PATCH
 prints no patch line and logs no `patch_*` event. The reasons a patch

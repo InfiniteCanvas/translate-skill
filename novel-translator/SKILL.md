@@ -355,20 +355,22 @@ sorted by frequency):
    `issues` entry (`line`, `severity` critical/major/minor, `category`,
    `reason`); on SUCCESS both are empty. Severity never decides the
    verdict — it only grades a FAILURE's defects. A project
-   `faithfulness.md` customized before line anchors (no `"issues"` in it)
+   `faithfulness.md` customized before line anchors (no `"issues": [` output example in it)
    still works: FAITH then asks only for `verdict` and `reasons`, sends
    plain arrays, and never patches.
    **PATCH** — a rejection whose critical/major issues sit on a few real,
    non-empty lines (at most `patch_max_lines`, default 8, and at most
    `patch_max_fraction`, default 0.15, of the chapter's non-empty lines;
-   every reason citing a line that has an issue; no `Line 0`; no
+   every reason citing only lines that have an issue, a blank separator
+   inside a cited range excepted; no `Line 0`; no
    `alignment` issue; no unknown severity or category; no over-bound
    glossary term confirmed — or left unruled-out by an erroring
    investigation — by the same rejection) is not retranslated whole. The
    `translator` provider re-translates just those lines from
    `templates/translation_patch.md`, seeing their context windows
    (`patch_context_window`, default 3, non-empty read-only lines on each
-   side) and the glossary, background and speech guidance for them; the
+   side, at most 3× that many lines however many blank lines intervene)
+   and the glossary, background and speech guidance for them; the
    reply is spliced into the draft and every applied patch is re-verified —
    the whole chapter goes back through VALIDATE → BALANCE → FAITH. Console:
    `[CHAPTER_NNNN] [init] PATCH (attempt N): patch k/K, lines a, b, c`,
@@ -989,7 +991,7 @@ background build too. Builds produce no git commits — `export/`,
   PATCH calls and `1 + patch_max_attempts` FAITH reviews; per chapter at
   most `(max_attempts + 1) × (1 + patch_max_attempts)` FAITH reviews, the
   `+ 1` being the one glossary fix-retry grant — 12 with the defaults (9
-  without the grant), plus at most 8 PATCH calls (6). Two calls scale with
+  without the grant), plus at most 8 PATCH calls (6). Two call kinds scale with
   the FAITH count rather than with attempts: every FAITH rejection may run
   the glossary investigation (`verify` job calls; skipped with
   `--no-verify`, and only when its free pre-filter fires), and every

@@ -107,3 +107,59 @@ The diff-scoped tokenize comment check found 0 prose comments across 11 files. C
 | — | low | With `--no-verify`, patching proceeds without an over-binding check | goal | code read | **no change**: the operator disabled verification, so documented behaviour |
 
 Fix round 1 was dispatched with items F1–F13.
+
+### Fix round 1 (F1–F13), delta re-audit, fix round 2
+
+**Fix round 1.**
+- Code, templates and tests: one fixer, re-running each auditor repro before and after.
+- Docs: one doc pass.
+- `check_isolation --verify`: exit 0. Comment check: 0.
+
+**Gate, 3 runs:** exit 0 each time, "71 passed, 0 failed (71 script(s), 3583 check(s))". Committed as `e814373`.
+
+**Delta re-audit of round 1.** Two lenses, both re-running every repro live.
+- Code lens: fixed A1, A3, A5–A10, A13, A15–A18; A12 and A14 fixed with residue.
+- Legacy-template differential against `3eefb17`: byte-identical across 7 scenarios, prompt bytes and schema included.
+- A2 was **not closed**. The severity text still said major defects "by themselves make the translation unfaithful".
+
+New items from the delta re-audit, all fixed in round 2:
+
+| Item | Severity |
+|---|---|
+| Doc said "the failure tail is the ONLY place" patch state is cleared | medium |
+| `maintenance.md` still said every FAITH failure records declines | medium |
+| Test docstring said whipsaw falls back to a full retry | medium |
+| Range citations crossing blank lines could never anchor | low |
+| A lowered budget on resume still ran the pending job | low |
+| `whipsaw` console line said "full retranslation" | low |
+| A disabled config after a splice was labelled `untargetable` | low |
+| A run of blank lines made the window unbounded, and the weakened 1o assertion went with it | low |
+| `"issues"` marker false positive | low |
+| `{i,t}` statement was unqualified | low |
+| "Two calls" should read "two call kinds" | low |
+| `[FAIL] consensus` line on the non-fatal patch path was undocumented | low |
+
+**Fix round 2** (orchestrator, inline):
+- `faithfulness.md`: "critical/major mark the defects the retranslation must fix".
+- `.history.json`: three branch-only intermediate hashes removed. The net diff against `3eefb17` is append-only: one hash per edited template and one key per new template.
+- Citation check:
+  - cited lines must lie in 1..N;
+  - at least one cited line must be non-empty;
+  - every non-empty cited line must carry an issue;
+  - an empty cited line is allowed only strictly between cited non-empty lines.
+- Windows: each side is capped at 3×w raw lines, so a target spans at most 6w+1 lines.
+- Resume: a pending job past a lowered budget is dropped as `disabled`, and the failure tail labels it `disabled`.
+- The `whipsaw` console line now ends "- chapter stops for review".
+- The legacy marker is now `"issues": [`.
+- Docstrings and doc mirrors updated.
+
+**Delta re-audit of round 2.** No high findings, and no path emits zero or two escalations.
+- Tests 10p, 11h, 11i, 11j and flow 11h, 13h, 13i, 14a fail on `e814373`, so they prove the fixes.
+- Its findings were stale mirrors and docstrings, plus a selector relaxation: a reason led by a blank line could anchor, reproduced.
+- All three fixed. New tests 10s, 10t and 10u: 10t and 10u fail on `e814373`; 10s guards against the relaxation returning.
+- Accepted as documented low:
+  - a lowered `patch_max_lines`/`patch_max_fraction` does not shrink an already-pending job's targets, though the call bound holds;
+  - the lowered-budget label is `disabled` on resume but `exhausted` in the tail;
+  - a reformatted output example (`"issues":[`) degrades safely to legacy.
+
+**Final gate (after fix round 2, 3 runs):** exit 0 each time, "71 passed, 0 failed (71 script(s), 3598 check(s))". Comment check: 0. `check_isolation --verify`: exit 0.

@@ -343,7 +343,7 @@ stamp; `init` copies no defaults and no overlay values into it.
   "refusal_rate_bound": 0.05,   // the speech check's refusal tier stops the run when it fires on more than this fraction of a chapter's paragraphs (a check that fires on everything is misfiring); a chapter needs at least 4 refusals before it can stop the run, whatever its rate, so a short chapter is never stopped by one legitimate firing; 0 = off
   "patch_max_fraction": 0.15,   // targeted patching: the largest share of the chapter's NON-EMPTY source lines a FAITH rejection may be patched on instead of retranslated (§ Draft artifacts, PATCH); 0 = patching off
   "patch_max_lines": 8,         // absolute cap on the lines one patch may target, so a long chapter cannot patch dozens of lines; 0 = patching off
-  "patch_context_window": 3,    // read-only context on each side of every patched line, counted in NON-EMPTY source lines (blank lines between are shown too); touching windows merge; 0 = the target lines alone
+  "patch_context_window": 3,    // read-only context on each side of every patched line, counted in NON-EMPTY source lines (blank lines between are shown too), at most 3× that many lines per side; touching windows merge; 0 = the target lines alone
   "patch_max_attempts": 2,      // PATCH calls allowed per full TRANSLATE attempt (the budget resets when the attempt fails); 0 = patching off
   "version": 16                  // project version (see Migrations) — written by `init` (fresh projects are born current) and `migrate` (stamped after each successfully applied step) ONLY, never merged from DEFAULTS — the raw on-disk value is the source of truth; a config.json without the key is version 0
 }
@@ -399,7 +399,9 @@ stamp; `init` copies no defaults and no overlay values into it.
   re-raises a provider refusal (`LLMFatal`) or exhaustion (`LLMExhausted`),
   which stops the run as above, and turns any other failure — a
   candidate's or the merge's — into a `patch_escalated` `error`, so the
-  chapter takes its full retry. That path's candidate-failure `fatal` event
+  chapter takes its full retry. The `[FAIL] consensus: translator candidate
+  i/n ... failed` lines still print on that path, followed by the `[warn]
+  patch escalated (error)` line, and the run continues. That path's candidate-failure `fatal` event
   carries `"fatal": false` and `"arbitration": "patch"`, and its `reason`
   says the patch call fails and its caller decides whether the run stops;
   every other job's `fatal` event is unchanged. A single-block job
@@ -1764,8 +1766,12 @@ and stops the run as usual), `faith_error` (the FAITH review of a patched
 draft raised), `untargetable` (a patched draft was rejected again, budget
 remains, and the selector declined the new rejection), `whipsaw` (a patched
 draft's rejection hit the whipsaw stop; the chapter goes to needs-review,
-not to a full retry), `disabled` (a pending PATCH job resumed after patching
-was switched off, or under a legacy `faithfulness.md` — § Draft artifacts),
+not to a full retry, and the console line ends `- chapter stops for review`.
+Patch rounds record no term declines, so a running chapter cannot reach this
+— it is defensive, for a state edited by hand), `disabled` (a pending PATCH
+job resumed after patching was switched off or its budget lowered below the
+job's patch number, or under a legacy `faithfulness.md`, or a patched
+draft's re-rejection met a now-disabled config — § Draft artifacts),
 `exhausted` (a patched draft was rejected again with `patch_max_attempts`
 patches spent) and `validate` (a patched draft failed VALIDATE).
 `faith_error`, `untargetable`, `whipsaw`, `exhausted` and `validate` come
@@ -2306,9 +2312,10 @@ diverge when the rejection itself was a line-count mismatch).
 **Targeted patching (the PATCH stage).** PATCH sits between FAITH and
 GLOSSARY_EXPAND and runs only after a FAITH **rejection** whose defects are
 confined to a few identifiable lines; a FAITH that failed by exception never
-patches. FAITH sees the source and the translation as 1-based `{"i", "t"}`
-arrays and returns line-anchored `issues` beside its `reasons` (§ Model
-response schemas). A rejection is patchable only when every one of these
+patches. Under the current `faithfulness.md`, FAITH sees the source and the
+translation as 1-based `{"i", "t"}` arrays and returns line-anchored
+`issues` beside its `reasons` (§ Model response schemas); a legacy template
+keeps the pre-patching contract and is never patched (below). A rejection is patchable only when every one of these
 holds — otherwise it takes the full-chapter retry exactly as before:
 
 - patching is on (`patch_max_fraction`, `patch_max_lines` and
@@ -2330,8 +2337,11 @@ holds — otherwise it takes the full-chapter retry exactly as before:
   a real, non-empty source line — an integer `line` (a boolean is not one)
   in `1..N`; `line: 0` is reserved for chapter-wide problems and always
   means a full retry;
-- every non-empty reason cites at least one line and every cited line is at
-  least 1 and has an issue of any severity. A citation is `Line N` or
+- every non-empty reason cites at least one line in `1..N`, at least one of
+  its cited lines has a non-empty source, and every cited line with a
+  non-empty source has an issue of any severity — so a range that crosses a
+  blank separator line still anchors, while a reason citing only blank lines
+  is systemic. A citation is `Line N` or
   `Lines …` followed by numbers of at most 6 digits, listed with `,`,
   `and` or `&`, and ranges written with `-`, `–`, `to`, `through` or `thru`
   (case-insensitive, ranges expanded). A reason that cites no line, a
@@ -2354,8 +2364,9 @@ counter moves.
 
 **A legacy `faithfulness.md` is never patched.** Whether FAITH is
 line-anchored is read off the RESOLVED template: one that does not contain
-the string `"issues"` — a project customization written before line
-anchors — gets `LEGACY_VERDICT_SCHEMA` (`verdict` and `reasons` only), the
+the string `"issues": [` (the shipped template's output example) — a project
+customization written before line anchors, or one that only mentions
+"issues" in prose — gets `LEGACY_VERDICT_SCHEMA` (`verdict` and `reasons` only), the
 source and translation as plain string arrays, any `issues` in its reply
 ignored, and no patch ever. A project copy byte-identical to a revision the
 skill shipped is a shipped leftover and resolves to the current template
@@ -2369,10 +2380,13 @@ the target lines, their read-only context windows, and the kind of guidance a
 TRANSLATE part gets for them — the contextual glossary over the windows'
 source, the background and recap (no reference chapters), and the speech
 structure of the speeches holding a target (§ Prompt templates). Each target's window extends on each side until
-that side includes `patch_context_window` NON-EMPTY source lines (or reaches
-the chapter edge); blank lines met on the way are inside the span and keep
-their numbers, and touching windows merge — so the prompt is bounded offline
-by |targets| × (2 × `patch_context_window` + 1) non-empty line pairs. It
+that side includes `patch_context_window` NON-EMPTY source lines, reaches
+the chapter edge, or spans 3 × `patch_context_window` lines; blank lines met
+on the way are inside the span and keep their numbers, and touching windows
+merge — so the prompt is bounded offline by |targets| × (2 ×
+`patch_context_window` + 1) non-empty line pairs and |targets| × (6 ×
+`patch_context_window` + 1) lines in all, however many blank lines the
+source runs. It
 calls the `translator` job under the `PATCH_SCHEMA` with `max_tokens` =
 `translate_max_output_tokens`, the same wire cap TRANSLATE sends (the client
 lowers it per block); the targets' output estimate is used only for the
@@ -2406,12 +2420,15 @@ as usual), prints `[CHAPTER_NNNN] [warn] patch escalated (<reason>) - full
 retranslation`, logs `patch_escalated` (§ Two-tier trace logs) and takes the
 ordinary failure tail; a patched draft that later fails VALIDATE, whose
 FAITH review raises, or that is rejected again and cannot be patched
-prints and logs the same with reason `validate`, `faith_error`, `exhausted`
-(budget spent) or `untargetable` (budget left, selector declined). A full
-attempt that entered PATCH and did not pass FAITH logs exactly one
-`patch_escalated`. The failure tail is the ONLY place in a running chapter
-that `patch_attempts` resets to 0 and `patch` and `patch_feedback_mark` are
-cleared, so the budget is per full TRANSLATE attempt.
+prints and logs the same with reason `validate`, `faith_error`, `disabled`
+(patching switched off since the splice), `exhausted` (budget spent) or
+`untargetable` (budget left, selector declined). A full attempt that entered
+PATCH and did not pass FAITH logs exactly one `patch_escalated`. The patch
+budget is per full TRANSLATE attempt: in a running chapter `patch_attempts`
+resets to 0 only in the failure tail, and a state loaded at TRANSLATE starts
+at 0. The pending job (`patch`) is removed by the splice, by every
+escalation and by the failure tail; `patch_feedback_mark` as described
+above.
 
 A rejection inside a patch round (`patch_attempts` > 0) records no
 `term_declines` entry at all: the entry is written once per full attempt,
@@ -2623,7 +2640,7 @@ FAITH's two arrays are 1-based `{"i": n, "t": "<line>"}` objects with the
 chapter-global line number, so the translator echoes `i` and the reviewer
 can cite the line numbers PATCH targets; GLOSSARY_EXPAND and TN_GENERATE
 keep plain string arrays, and so does FAITH under a legacy
-`faithfulness.md` (one without `"issues"`, § Draft artifacts).
+`faithfulness.md` (one without `"issues": [`, § Draft artifacts).
 `glossary_review.md`'s and `notes_review.md`'s
 `entries` as one compact JSON
 object per line (one batch of entries per model call).
@@ -2751,9 +2768,9 @@ NOT blaming it is a real failure and stays on the retry ladder.
   spanning several lines one issue per affected line; on SUCCESS both
   `reasons` and `issues` are empty. Severity never constrains the verdict
   (the template's tasks 1–4 alone decide it); it only grades a FAILURE's
-  defects — `critical` and `major` by themselves make the translation
-  unfaithful (`major` includes a term rendered against the Term Consistency
-  Signals), `minor` is a lesser defect worth fixing alongside them — and
+  defects — `critical` and `major` mark the defects the retranslation must
+  fix (`major` includes a term rendered against the Term Consistency
+  Signals), `minor` a lesser defect worth fixing alongside them — and
   only `critical`/`major` lines are patch targets. A fan-out's
   `consensus_reviewer.md` carries a well-grounded `line: 0` issue over from
   another candidate only when the chosen verdict is FAILURE, never as
@@ -2761,7 +2778,7 @@ NOT blaming it is a real failure and stays on the retry ladder.
   has no patch targets; a rejection with issues but no reasons gets its
   feedback synthesized from the issues as `Line N (severity/category):
   reason`, so the retry never loses its diagnosis. Under a legacy
-  `faithfulness.md` (no `"issues"` in the resolved template, § Draft
+  `faithfulness.md` (no `"issues": [` in the resolved template, § Draft
   artifacts) FAITH sends `LEGACY_VERDICT_SCHEMA` — `{"verdict", "reasons"}`
   only, both required, `additionalProperties: false` — and ignores any
   `issues` in the reply

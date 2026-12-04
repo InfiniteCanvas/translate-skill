@@ -436,6 +436,27 @@ def case_10_hardening() -> None:
     v = fail(5, reasons=[huge])
     check("10o select: a reason citing a 5000-digit line -> None", select(v) is None,
           f"{select(v)}")
+    v = fail(19, 21, reasons=["Lines 19 to 21: the speaker is swapped"])
+    check("10p select: a cited range crossing an empty source line still targets",
+          select(v, src=SRC_GAP) == [19, 21], f"{select(v, src=SRC_GAP)}")
+    v = fail(5, reasons=["Line 5: distorted", "Line 20: a stray remark"])
+    check("10q select: a reason citing only an empty source line -> None",
+          select(v, src=SRC_GAP) is None, f"{select(v, src=SRC_GAP)}")
+    v = fail(19, reasons=["Lines 19 to 21: the speaker is swapped"])
+    check("10r select: a range whose non-empty lines lack an issue -> None",
+          select(v, src=SRC_GAP) is None, f"{select(v, src=SRC_GAP)}")
+    v = fail(5, reasons=["Line 20: register is wrong throughout the chapter; see Line 5"])
+    check("10s select: a reason led by an empty line outside any cited range -> None",
+          select(v, src=SRC_GAP) is None, f"{select(v, src=SRC_GAP)}")
+    v = fail(5, extra_issues=[issue(99, "minor", "register", "stiff")],
+             reasons=["Line 5: distorted", "Line 99: a stray remark"])
+    check("10t select: a reason citing a line past the chapter -> None, even with a "
+          "minor issue claiming it",
+          select(v) is None, f"{select(v)}")
+    v = fail(5, extra_issues=[issue(20, "minor", "register", "stiff")],
+             reasons=["Line 5: distorted", "Line 20: a stray remark"])
+    check("10u select: an empty line cited alone, even with a minor issue on it -> None",
+          select(v, src=SRC_GAP) is None, f"{select(v, src=SRC_GAP)}")
 
 
 def case_11_blank_aware_windows() -> None:
@@ -467,6 +488,19 @@ def case_11_blank_aware_windows() -> None:
     text = pipeline._render_patch_windows(SRC_GAP, CUR, [21], spans)
     check("11g render: an empty line inside a span keeps its own i",
           "i=20\n" in text, text[:200])
+    flood = ["第1句。"] + [""] * 5000 + ["末句。"]
+    spans = win(flood, [""] * len(flood), [1], 3)
+    check("11h windows: a run of empty lines stops at 3*w lines per side",
+          spans == [(1, 10)], f"{spans}")
+    spans = win(flood, [""] * len(flood), [5002], 3)
+    check("11i windows: the same on the left side",
+          spans == [(4993, 5002)], f"{spans}")
+    for src, targets in ((SRC_GAP, [19, 21]), (sparse, [4, 20, 36]),
+                         (flood, [1, 5002]), (SRC_GAP, [5, 22])):
+        spans = win(src, CUR + [""] * len(src), targets, 3)
+        total = sum(b - a + 1 for a, b in spans)
+        check(f"11j windows: {targets} spans at most |targets|*(6w+1) lines in all",
+              total <= len(set(targets)) * 19, f"{spans} {total}")
 
 
 def main() -> int:

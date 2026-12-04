@@ -298,7 +298,7 @@ had, announced as `[warn] patch escalated (<reason>) - full
 retranslation`. The rejection's reasons stay in the feedback until the
 patched chapter's review returns a verdict, so a patch that never got judged
 leaves them for the full retry. A project `faithfulness.md` customized before
-line anchors (no `"issues"` in it) keeps working with plain reasons and is
+line anchors (no `"issues": [` output example in it) keeps working with plain reasons and is
 simply never patched.
 
 A patch costs a `translator` call over just those lines plus one more
@@ -1023,7 +1023,8 @@ to exit`; details land in
   be patched on; `patch_max_lines` (default 8) -- the most lines one patch
   may re-translate; `patch_context_window` (default 3) -- read-only context
   on each side of a patched line, counted in non-empty lines (blank lines in
-  between are shown too); `patch_max_attempts` (default 2) --
+  between are shown too, at most 3× that many lines per side);
+  `patch_max_attempts` (default 2) --
   patches per full translation attempt. Any of `patch_max_fraction`,
   `patch_max_lines` or `patch_max_attempts` at 0 turns patching off (a
   chapter resumed at a pending patch then escalates it as `disabled` and

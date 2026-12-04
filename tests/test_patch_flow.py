@@ -9,8 +9,9 @@ few anchored lines re-translates only those lines and re-verifies the whole
 patched chapter through VALIDATE -> BALANCE -> FAITH; a rejection the selector
 cannot target, or a selector that raises, routes exactly as it does with
 patching disabled; every escalation (malformed, index_mismatch, empty_line,
-unchanged, error, faith_error, untargetable, whipsaw, disabled, exhausted,
-validate) falls back to the full-chapter retry with exactly one
+unchanged, error, faith_error, untargetable, disabled, exhausted, validate)
+falls back to the full-chapter retry, and the defensive whipsaw escalation
+stops the chapter for review, each with exactly one
 patch_escalated event, the last rejected draft, and the reviewer's reasons --
 the original ones when the patched draft never got a verdict, the latest
 verdict's otherwise; the PATCH and FAITH call counts per chapter are bounded;
@@ -19,8 +20,9 @@ stopped, with the draft files already patched; a resumed state is sanitised
 (patch budget, pending job, feedback mark); a fanned-out translator
 arbitrates the patch with consensus_patch.md; a patch cannot manufacture the
 term-whipsaw stop; the speech gate re-checks a patched draft; FAITH sees
-1-based numbered lines, and a project's own faithfulness.md without "issues"
-gets the pre-patching schema and plain arrays and is never patched; and the
+1-based numbered lines, and a project's own faithfulness.md without the
+'"issues": [' output example gets the pre-patching schema and plain arrays
+and is never patched; and the
 dashboard counts applied, resolved and escalated patches.
 
 Every fixture lives in a TemporaryDirectory. Self-contained PASS/FAIL script.
@@ -416,10 +418,12 @@ def case_1_patch_success() -> None:
         shown = [int(i) for i in re.findall(r"\[(?:FIX|CTX)\] i=(\d+)", patch["prompt"])]
         pairs = sum(1 for i in shown if source_lines()[i - 1].strip())
         translate_prompt = fake.of("translate")[0]["prompt"]
-        check("1o success: at most |targets|*(2w+1) non-empty line pairs, shorter "
-              "than TRANSLATE",
-              pairs <= 2 * 7 and len(patch["prompt"]) < len(translate_prompt),
-              f"pairs={pairs} {len(patch['prompt'])} vs {len(translate_prompt)}")
+        check("1o success: at most |targets|*(2w+1) non-empty line pairs and "
+              "|targets|*(6w+1) lines in all, shorter than TRANSLATE",
+              pairs <= 2 * 7 and len(shown) <= 2 * 19
+              and len(patch["prompt"]) < len(translate_prompt),
+              f"pairs={pairs} shown={len(shown)} {len(patch['prompt'])} vs "
+              f"{len(translate_prompt)}")
         check("1o2 success: the window reaches past the empty line 20 to 3 non-empty "
               "lines and still shows it",
               shown == [2, 3, 4, 5, 6, 7, 8, 18, 19, 20, 21, 22, 23, 24, 25], f"{shown}")
@@ -1180,6 +1184,18 @@ def case_11_legacy_faithfulness() -> None:
               == "91b104cf9ade72da6c83044c5cbe06d3f2cc20b39d7ebad828286eff2a5b8b14"
               and fake.of("faith")[0]["json_schema"] is pipeline.VERDICT_SCHEMA
               and fake.count("patch") == 1, f"{[c['kind'] for c in fake.calls]}")
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        (proj / "templates").mkdir()
+        (proj / "templates" / "faithfulness.md").write_text(
+            legacy_faithfulness() + 'Never add an "issues" key to the object.\n',
+            encoding="utf-8", newline="\n")
+        fake = Fake(faith=lambda n, p: fail(5, n=n) if n == 1 else PASS)
+        run(proj, fake)
+        check("11h legacy: a template that only mentions \"issues\" in prose is still "
+              "legacy",
+              fake.of("faith")[0]["json_schema"] is pipeline.LEGACY_VERDICT_SCHEMA
+              and fake.count("patch") == 0, f"{[c['kind'] for c in fake.calls]}")
 
 
 def case_12_selector_failures() -> None:
@@ -1305,6 +1321,40 @@ def case_13_resume_sanitation() -> None:
               [c["kind"] for c in fake.calls][:3] == ["faith", "patch", "faith"]
               and job.get("feedback") == [fresh] and res.outcome == "translated",
               f"{job.get('feedback')} {[c['kind'] for c in fake.calls]}")
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        run(proj, Fake(faith=lambda n, p: fail(5, n=n) if n <= 2 else PASS,
+                       crash={("patch", 2)}))
+        cfg_path = proj / "config.json"
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg["patch_max_attempts"] = 1
+        cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+        before = len(timeline(proj))
+        fake = Fake(faith=lambda n, p: PASS)
+        res = run(proj, fake)
+        events = timeline(proj)[before:]
+        check("13h lowered budget: a pending job past the new budget is dropped as "
+              "disabled, without a PATCH call",
+              fake.count("patch") == 0
+              and [e.get("reason") for e in named(events, "patch_escalated")]
+              == ["disabled"] and "patch 2/1" not in res.out
+              and res.outcome == "translated", f"{[c['kind'] for c in fake.calls]}")
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        run(proj, Fake(faith=lambda n, p: fail(5, 22, n=n) if n == 1 else PASS),
+            crash_after=lambda s: s.get("stage") == "VALIDATE"
+            and s.get("patch_attempts") == 1)
+        cfg_path = proj / "config.json"
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg["patch_max_lines"] = 0
+        cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+        before = len(timeline(proj))
+        res = run(proj, Fake(faith=lambda n, p: fail(5, n=n) if n == 1 else PASS))
+        events = timeline(proj)[before:]
+        check("13i disabled after a splice: the re-rejection escalates as disabled",
+              [e.get("reason") for e in named(events, "patch_escalated")]
+              == ["disabled"] and res.outcome == "translated",
+              f"{[(e.get('event'), e.get('reason')) for e in events]}")
 
 
 def case_14_whipsaw_in_patch_round() -> None:
@@ -1325,7 +1375,8 @@ def case_14_whipsaw_in_patch_round() -> None:
               "before the stop",
               [e.get("reason") for e in named(events, "patch_escalated")] == ["whipsaw"]
               and named(events, "term_whipsaw") and res.outcome == "needs-review"
-              and "[warn] patch escalated (whipsaw) - full retranslation" in res.out
+              and "[warn] patch escalated (whipsaw) - chapter stops for review" in res.out
+              and "patch escalated (whipsaw) - full retranslation" not in res.out
               and "stopped retranslation" in res.out and fake.count("patch") == 0,
               f"{[e.get('event') for e in events]}")
 
