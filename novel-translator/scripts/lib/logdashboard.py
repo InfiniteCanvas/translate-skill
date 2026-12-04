@@ -275,20 +275,27 @@ def _gates(tier1: list[dict], stem: str) -> list[dict]:
     return out
 
 
+_PATCH_EVENTS = {"patch_applied": "applied", "patch_resolved": "resolved",
+                 "patch_escalated": "escalated"}
+
+
 def _patches(tier1: list[dict], stem: str, run_id: str | None
              ) -> dict[str, int]:
-    """{"applied": n, "escalated": n}: the chapter's targeted-patch events,
-    scoped like _stage_spans to the run the chapter reports on."""
-    counts = {"applied": 0, "escalated": 0}
+    """{"applied": n, "resolved": n, "escalated": n}: the chapter's
+    targeted-patch events, scoped like _stage_spans to the run the chapter
+    reports on. `applied` counts patch calls spliced in; `resolved` and
+    `escalated` count full attempts whose patching ended in a FAITH pass or
+    in the full-chapter retry."""
+    counts = {"applied": 0, "resolved": 0, "escalated": 0}
     for row in tier1:
-        event = row.get("event")
-        if event not in ("patch_applied", "patch_escalated"):
+        key = _PATCH_EVENTS.get(str(row.get("event")))
+        if key is None:
             continue
         if row.get("chapter") not in (stem, f"{stem}.md"):
             continue
         if run_id is not None and row.get("run_id") != run_id:
             continue
-        counts["applied" if event == "patch_applied" else "escalated"] += 1
+        counts[key] += 1
     return counts
 
 
@@ -865,10 +872,8 @@ def collect(project_dir: Path) -> dict:
 
     elapsed = [c["elapsed_s"] for c in chapters
                if isinstance(c["elapsed_s"], (int, float))]
-    patches = {
-        "applied": sum(c["patches"]["applied"] for c in chapters),
-        "escalated": sum(c["patches"]["escalated"] for c in chapters),
-    }
+    patches = {key: sum(c["patches"][key] for c in chapters)
+               for key in ("applied", "resolved", "escalated")}
     return {
         "meta": {**_meta(project_dir),
                  "generated_at": datetime.now(timezone.utc)
@@ -1209,20 +1214,26 @@ def _model_table(data: dict) -> str:
 
 
 def _patch_summary(patches: Any) -> str:
-    """`Targeted patches: A applied, E escalated (hit-rate X%)`, or "" when
-    neither count is above zero. The hit-rate is applied / (applied +
-    escalated), rounded to a whole percent."""
+    """`Targeted patches: A applied, R resolved, E escalated (hit-rate X%)`,
+    or "" when no count is above zero. The hit-rate is resolved / (resolved
+    + escalated) -- the share of patched full attempts that passed FAITH
+    without a full retranslation -- rounded to a whole percent, and "n/a"
+    while no patched attempt has finished either way."""
     if not isinstance(patches, dict):
         return ""
-    applied = patches.get("applied")
-    escalated = patches.get("escalated")
-    applied = applied if isinstance(applied, int) else 0
-    escalated = escalated if isinstance(escalated, int) else 0
-    if applied <= 0 and escalated <= 0:
+    counts = {}
+    for key in ("applied", "resolved", "escalated"):
+        value = patches.get(key)
+        counts[key] = value if isinstance(value, int) and not isinstance(
+            value, bool) else 0
+    if not any(v > 0 for v in counts.values()):
         return ""
-    rate = applied / (applied + escalated) * 100
-    return (f"Targeted patches: {applied} applied, {escalated} escalated "
-            f"(hit-rate {rate:.0f}%)")
+    finished = counts["resolved"] + counts["escalated"]
+    rate = (f"{counts['resolved'] / finished * 100:.0f}%" if finished > 0
+            else "n/a")
+    return (f"Targeted patches: {counts['applied']} applied, "
+            f"{counts['resolved']} resolved, {counts['escalated']} escalated "
+            f"(hit-rate {rate})")
 
 
 def _health(data: dict) -> str:

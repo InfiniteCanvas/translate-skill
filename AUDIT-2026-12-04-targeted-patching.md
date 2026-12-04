@@ -55,3 +55,55 @@ than `pipeline.py`.
     console). This is environmental.
   - `PYTHONIOENCODING=utf-8 uv run tests/run_all.py`: exit 0, 69 passed, 0 failed,
     3123 checks. **This is the gate command for this campaign.**
+
+## D1 = Dn — implementation, gate, dynamic audit
+
+**Implementation.** Three agents, each in the checkout:
+- core implementer: code, templates, `.history.json`;
+- test author: `test_patch_targets.py` (unit), `test_patch_flow.py` (integration), and dashboard, report and config-coerce cases;
+- doc author: the §6 mirrors and the rationale moved out of `pipeline.py` comments.
+
+The `v021` migration was deleted after the maintainer reversed D1, before the gate ran.
+
+**Isolation.** `check_isolation.py --verify` returned exit 0 at both boundaries: "main tree uncontaminated (HEAD 3eefb17a5da9)".
+
+**Gate.** `PYTHONIOENCODING=utf-8 uv run F:/Research/translate-skill-wt-patching/tests/run_all.py`, run 3 times:
+
+| Run | Exit | Result |
+|---|---|---|
+| 1 | 0 | 71 passed, 0 failed (71 script(s), 3497 check(s)) |
+| 2 | 0 | 71 passed, 0 failed (71 script(s), 3497 check(s)) |
+| 3 | 0 | 71 passed, 0 failed (71 script(s), 3497 check(s)) |
+
+The diff-scoped tokenize comment check found 0 prose comments across 11 files. Committed as `b0bd922`.
+
+**Audit lenses:** goal-conformance, correctness/state-machine, conventions/doc-mirrors, prompts/model-behaviour. The goal lens ran a differential against `3eefb17` using a deterministic fake. Five of six ineligible scenarios came out byte-identical; the exception is the issues-only feedback, which F13 intended.
+
+| ID | Sev | Finding | Lenses | Evidence | Disposition |
+|---|---|---|---|---|---|
+| A1 | high | The splice truncates the FAITH reasons before re-verification, so a VALIDATE failure or a FAITH exception after a patch sends the full retry without the diagnosis | goal, correctness | reproduced (validate_loss.py, repro1 lead_a) | fix F1 |
+| A2 | high | The FAITH output contract ("SUCCESS carries at most minor issues", with a single wrong pronoun counted as major) shifts verdicts for every chapter. The error was in the amended plan §3.1 | prompts; orchestrator confirmed by reading the template | template text | fix F2 |
+| A3 | medium | PATCH `max_tokens` of 8192, against TRANSLATE's wire cap, breaks the AGENTS.md "do not trim max_tokens" rule; reasoning candidates truncate | conventions, prompts | rendered prompts: 8192 vs 256000 | fix F3 |
+| A4 | medium | The stated bound omits the per-round BALANCE cleanup and glossary investigation calls | conventions, goal, correctness | reproduced (bound_extra.py, repro4): cleanup 9 / verify 9 vs 3 / 3 | document and test the full bound (doc round), plus F8 |
+| A5 | medium | A patch can supply the final decline of the whipsaw pattern, causing a false needs-review | correctness | reproduced (repro2b) | fix F4 |
+| A6 | medium | A custom `faithfulness.md` gets `issues` forced by strict schemas, gets numbered arrays, and becomes patchable | prompts, goal | predicted | fix F5 (gate on template capability) |
+| A7 | medium | Line-spanning `alignment` defects cannot be fixed by patching one line | prompts | probe | fix F6a + template |
+| A8 | medium | An unknown severity silently drops a target | prompts | probe | fix F6b |
+| A9 | medium | A 5000-digit citation crashes the chapter | correctness | reproduced (repro3 R4) | fix F6e/f |
+| A10 | medium | The window counts blank lines, giving about one real neighbour per side | prompts | rendered patch prompt | fix F7 |
+| A11 | medium | Stale docs: `{i,t}` "FAITH only" (TRANSLATE uses it too), and `pipeline-diagram.html` shows 8 stages | conventions | quoted | doc round |
+| A12 | low | `exhausted` is mislabelled and the whipsaw-in-patch stop logs no escalation, inflating the hit-rate (67% on a chapter no patch saved) | goal, correctness | reproduced | fix F8 (`patch_resolved`, new reasons, R/(R+E)) |
+| A13 | low | Draft files are written after the splice save | correctness | reproduced (lead_c) | fix F9 |
+| A14 | low | `patch_attempts` is unsanitized, stale jobs survive a TRANSLATE reset, and a pending job ignores a disabled config | correctness, goal | reproduced (R6, R7) | fix F10 |
+| A15 | low | A newline in a patched `t` passes | prompts | predicted | fix F11 |
+| A16 | low | A failed PATCH candidate is logged as "the run stops" | prompts | code read | fix F12 |
+| A17 | low | Two per-test docstrings were rewritten rather than removed; stale `v021` pyc left behind | conventions, goal | quoted | fix F13 |
+| A18 | low | The range rule is looser in the docs than in the code; range phrasing "to/through" is missed | conventions, prompts | probe | fix F6e |
+| A19 | low | Cost wording overstates how small the PATCH prompt is | conventions | quoted | doc round |
+| A20 | low | The FAITH prompt grows by roughly 9 tokens per blank line | prompts | estimate | document |
+| — | low | Lead (d), feedback synthesized from issues when reasons are empty | correctness, goal | reproduced, benign | declared exception to §0.2 (plan amended) |
+| — | low | A broken project-local patch template aborts the chapter | correctness | predicted | **no change**: matches the codebase's fail-fast template policy |
+| — | low | `findings.speech_structure` never detects 「」 speech | prompts | probe | **deferred**: outside scope (`findings.py`) |
+| — | low | With `--no-verify`, patching proceeds without an over-binding check | goal | code read | **no change**: the operator disabled verification, so documented behaviour |
+
+Fix round 1 was dispatched with items F1–F13.

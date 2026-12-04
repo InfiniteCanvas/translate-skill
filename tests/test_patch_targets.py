@@ -333,23 +333,31 @@ def case_8_response_check() -> None:
         patched, reason, _ = chk(raw, SRC, CUR, targets)
         check(f"{name} -> {want}", patched is None and reason == want,
               f"got {reason}")
+    for name, raw in [("8m a line break in t", resp([(5, "New\nfive."), (22, "b")])),
+                      ("8n a carriage return in t", resp([(5, "a"), (22, "New\rtwo.")]))]:
+        patched, reason, detail = chk(raw, SRC, CUR, targets)
+        check(f"{name} -> malformed", patched is None and reason == "malformed"
+              and "line break" in detail, f"got {reason} {detail}")
     check("8l the reasons are the fixed escalation set",
           set(pipeline.PATCH_ESCALATION_REASONS) == {
               "malformed", "index_mismatch", "empty_line", "unchanged",
-              "error", "exhausted", "validate"},
+              "error", "faith_error", "untargetable", "whipsaw", "disabled",
+              "exhausted", "validate"},
           f"{pipeline.PATCH_ESCALATION_REASONS}")
 
 
 def case_9_sizing_and_jobs() -> None:
-    small = pipeline._patch_max_tokens(SRC, [5], 65536)
-    check("9a sizing: a small patch still gets the translator floor",
-          small == pipeline.MIN_TRANSLATOR_MAX_TOKENS == 8192, f"{small}")
-    big = ["字" * 6000] * 3
-    sized = pipeline._patch_max_tokens(big, [1, 2, 3], 65536)
-    check("9b sizing: a large patch gets twice its estimate",
-          sized == 2 * (3 * 6010 + 256), f"{sized}")
-    capped = pipeline._patch_max_tokens(big, [1, 2, 3], 20000)
-    check("9c sizing: never above the pack cap", capped == 20000, f"{capped}")
+    default = pipeline._patch_max_tokens(cfg())
+    check("9a sizing: PATCH sends TRANSLATE's wire cap, translate_max_output_tokens",
+          default == pipeline._cfg_value(cfg(), "translate_max_output_tokens"),
+          f"{default}")
+    tuned = pipeline._patch_max_tokens(cfg(translate_max_output_tokens=20000))
+    check("9b sizing: the wire cap follows the configured value", tuned == 20000,
+          f"{tuned}")
+    tight = cfg()
+    tight["providers"]["translator"] = [{**BLOCK, "max_tokens": 8192}]
+    check("9c sizing: a tight block does not shrink the wire cap PATCH sends",
+          pipeline._patch_max_tokens(tight) == default, "")
     valid = {"targets": [5], "issues": [], "feedback_mark": 0}
     check("9d job: a complete job is valid", pipeline._valid_patch_job(valid))
     for name, job in [("None", None), ("no targets", {**valid, "targets": []}),
@@ -368,12 +376,106 @@ def case_9_sizing_and_jobs() -> None:
           pipeline._cited_lines("the tone drifts", 40) == [], "")
 
 
+def case_10_hardening() -> None:
+    v = fail(5, 22)
+    v["issues"][1]["category"] = "alignment"
+    check("10a alignment: an actionable alignment issue -> None", select(v) is None,
+          f"{select(v)}")
+    v = fail(5, extra_issues=[issue(6, "minor", "alignment", "slightly off")],
+             reasons=["Line 5: distorted", "Line 6: a small shift"])
+    check("10b alignment: a minor alignment issue beside a target does not block",
+          select(v) == [5], f"{select(v)}")
+    v = fail(5)
+    v["issues"][0].update(severity=" Major ", category="DISTORTION ")
+    check("10c labels: severity and category compare stripped and lower-cased",
+          select(v) == [5], f"{select(v)}")
+    v = fail(5)
+    v["issues"][0]["category"] = " Alignment"
+    check("10d labels: a normalised alignment category is still alignment",
+          select(v) is None, f"{select(v)}")
+    for name, extra in [("an unknown severity", issue(9, "blocker")),
+                        ("an unknown category", issue(9, "minor", "style")),
+                        ("a missing severity", {"line": 9, "category": "register",
+                                                "reason": "x"}),
+                        ("a missing category", {"line": 9, "severity": "minor",
+                                                "reason": "x"})]:
+        v = fail(5, extra_issues=[extra],
+                 reasons=["Line 5: distorted", "Line 9: something"])
+        check(f"10e labels: {name} on any issue -> None", select(v) is None,
+              f"{select(v)}")
+    for name, reasons in [("a string", "Line 5: distorted"), ("None", None),
+                          ("an object", {"Line 5": "distorted"})]:
+        v = fail(5)
+        v["reasons"] = reasons
+        check(f"10f reasons: {name} instead of a list -> None", select(v) is None,
+              f"{select(v)}")
+    v = fail(5)
+    del v["reasons"]
+    check("10g reasons: an absent reasons key leaves the issues to decide",
+          select(v) == [5], f"{select(v)}")
+    errored = {"considered": True, "contaminated_terms": [], "errors": ["batch 1 failed"]}
+    check("10h investigation: errors on a considered chapter -> None",
+          select(fail(5), investigation=errored) is None, "")
+    declined = {"considered": False, "contaminated_terms": [], "errors": ["x"]}
+    check("10i investigation: errors with nothing considered do not block",
+          select(fail(5), investigation=declined) == [5], "")
+    cite = pipeline._cited_lines
+    for text in ("Lines 10 to 12: split", "Lines 10 through 12: split",
+                 "Lines 10 thru 12: split", "LINES 10 TO 12: split"):
+        check(f"10j cite: {text!r} is the range 10-12", cite(text, 40) == [10, 11, 12],
+              f"{cite(text, 40)}")
+    check("10k cite: a range spanning exactly n lines is allowed",
+          cite("Lines 1-40: drift", 40) == list(range(1, 41)), "")
+    check("10l cite: a range one wider than n lines (hi - lo == n) -> None",
+          cite("Lines 1-41: drift", 40) is None, f"{cite('Lines 1-41: drift', 40)}")
+    check("10m cite: a digit run longer than six digits reads as its first six",
+          cite("Line 1234567: x", 40) == [123456], f"{cite('Line 1234567: x', 40)}")
+    huge = "Line 5: distorted; see also line " + "9" * 5000
+    check("10n cite: a 5000-digit number neither raises nor anchors",
+          cite(huge, 40) == [5, 999999], "")
+    v = fail(5, reasons=[huge])
+    check("10o select: a reason citing a 5000-digit line -> None", select(v) is None,
+          f"{select(v)}")
+
+
+def case_11_blank_aware_windows() -> None:
+    win = pipeline._build_patch_windows
+    check("11a windows: an empty line inside the window does not count toward w",
+          win(SRC_GAP, CUR, [21], 3) == [(17, 24)], f"{win(SRC_GAP, CUR, [21], 3)}")
+    check("11b windows: the same on the right of a target",
+          win(SRC_GAP, CUR, [19], 3) == [(16, 23)], f"{win(SRC_GAP, CUR, [19], 3)}")
+    sparse = [("" if i % 2 else f"第{i}句。") for i in range(1, 41)]
+    spans = win(sparse, CUR, [20], 2)
+    check("11c windows: alternating blanks give two non-empty lines each side",
+          spans == [(16, 24)], f"{spans}")
+    check("11d windows: the span still clamps at the chapter edges",
+          win(sparse, CUR, [2], 3) == [(1, 8)] and win(sparse, CUR, [40], 3)
+          == [(34, 40)], f"{win(sparse, CUR, [2], 3)} {win(sparse, CUR, [40], 3)}")
+    check("11e windows: window 0 is still the target alone, blanks or not",
+          win(SRC_GAP, CUR, [21], 0) == [(21, 21)], "")
+    for src, targets in ((SRC_GAP, [19, 21]), (sparse, [4, 20, 36]),
+                         (sparse, [2, 40]), (SRC_GAP, [5, 22])):
+        spans = win(src, CUR, targets, 3)
+        non_empty = sum(1 for a, b in spans for i in range(a, b + 1)
+                        if src[i - 1].strip())
+        check(f"11f windows: {targets} carries at most |targets|*(2w+1) "
+              "non-empty lines",
+              non_empty <= len(set(targets)) * 7
+              and all(any(a <= t <= b for a, b in spans) for t in targets),
+              f"{spans} {non_empty}")
+    spans = win(SRC_GAP, CUR, [21], 3)
+    text = pipeline._render_patch_windows(SRC_GAP, CUR, [21], spans)
+    check("11g render: an empty line inside a span keeps its own i",
+          "i=20\n" in text, text[:200])
+
+
 def main() -> int:
     if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     for case in (case_1_eligible, case_2_ineligible, case_3_switches_and_budget,
                  case_4_contamination, case_5_pack_cap, case_6_windows,
-                 case_7_renderer, case_8_response_check, case_9_sizing_and_jobs):
+                 case_7_renderer, case_8_response_check, case_9_sizing_and_jobs,
+                 case_10_hardening, case_11_blank_aware_windows):
         case()
     print(f"\n{PASSED} passed, {len(FAILED)} failed")
     if FAILED:

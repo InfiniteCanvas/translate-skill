@@ -7,14 +7,21 @@ the fan-out case, for lib.client.chat underneath the real consensus.chat) and
 enforces the pinned goal of the PATCH stage: a FAITH rejection confined to a
 few anchored lines re-translates only those lines and re-verifies the whole
 patched chapter through VALIDATE -> BALANCE -> FAITH; a rejection the selector
-cannot target routes exactly as it does with patching disabled; every
-escalation (malformed, index_mismatch, empty_line, unchanged, error,
-exhausted, validate) falls back to the full-chapter retry with the latest
-diagnosis and the last rejected draft; the PATCH and FAITH call counts per
-chapter are bounded; a crash during the PATCH call or after the splice save
-resumes where it stopped; a fanned-out translator arbitrates the patch with
-consensus_patch.md; a patch cannot manufacture the term-whipsaw stop; the
-speech gate re-checks a patched draft; and FAITH sees 1-based numbered lines.
+cannot target, or a selector that raises, routes exactly as it does with
+patching disabled; every escalation (malformed, index_mismatch, empty_line,
+unchanged, error, faith_error, untargetable, whipsaw, disabled, exhausted,
+validate) falls back to the full-chapter retry with exactly one
+patch_escalated event, the last rejected draft, and the reviewer's reasons --
+the original ones when the patched draft never got a verdict, the latest
+verdict's otherwise; the PATCH and FAITH call counts per chapter are bounded;
+a crash during the PATCH call or after the splice save resumes where it
+stopped, with the draft files already patched; a resumed state is sanitised
+(patch budget, pending job, feedback mark); a fanned-out translator
+arbitrates the patch with consensus_patch.md; a patch cannot manufacture the
+term-whipsaw stop; the speech gate re-checks a patched draft; FAITH sees
+1-based numbered lines, and a project's own faithfulness.md without "issues"
+gets the pre-patching schema and plain arrays and is never patched; and the
+dashboard counts applied, resolved and escalated patches.
 
 Every fixture lives in a TemporaryDirectory. Self-contained PASS/FAIL script.
 """
@@ -26,6 +33,7 @@ Every fixture lives in a TemporaryDirectory. Self-contained PASS/FAIL script.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import re
@@ -37,7 +45,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client, config, consensus, findings, logger, pipeline
+from lib import client, config, consensus, findings, logdashboard, logger, pipeline
 
 PASSED = 0
 FAILED: list[str] = []
@@ -396,18 +404,25 @@ def case_1_patch_success() -> None:
               patch["job"] == "translator"
               and patch["json_schema"] is pipeline.PATCH_SCHEMA
               and patch["arbitration"] == "patch", f"{patch['job']} {patch['arbitration']}")
-        cap = pipeline._translator_pack_cap(config.load_config(proj))
-        check("1m success: PATCH max_tokens is the translator floor under the pack cap",
-              patch["max_tokens"] == min(cap, 8192), f"{patch['max_tokens']} cap={cap}")
+        wire = pipeline._cfg_value(config.load_config(proj), "translate_max_output_tokens")
+        check("1m success: PATCH max_tokens is the cap TRANSLATE sent for this "
+              "single-part chapter",
+              patch["max_tokens"] == fake.of("translate")[0]["max_tokens"] == wire,
+              f"{patch['max_tokens']} vs {fake.of('translate')[0]['max_tokens']} {wire}")
         check("1n success: the patch prompt marks exactly the targets [FIX]",
               fix_targets(patch["prompt"]) == [5, 22]
               and fix_rejected(patch["prompt"]) == {5: "Draft1 line 5.",
                                                     22: "Draft1 line 22."}, "")
-        pairs = patch["prompt"].count("[FIX] i=") + patch["prompt"].count("[CTX] i=")
+        shown = [int(i) for i in re.findall(r"\[(?:FIX|CTX)\] i=(\d+)", patch["prompt"])]
+        pairs = sum(1 for i in shown if source_lines()[i - 1].strip())
         translate_prompt = fake.of("translate")[0]["prompt"]
-        check("1o success: at most |targets|*(2w+1) line pairs, shorter than TRANSLATE",
+        check("1o success: at most |targets|*(2w+1) non-empty line pairs, shorter "
+              "than TRANSLATE",
               pairs <= 2 * 7 and len(patch["prompt"]) < len(translate_prompt),
               f"pairs={pairs} {len(patch['prompt'])} vs {len(translate_prompt)}")
+        check("1o2 success: the window reaches past the empty line 20 to 3 non-empty "
+              "lines and still shows it",
+              shown == [2, 3, 4, 5, 6, 7, 8, 18, 19, 20, 21, 22, 23, 24, 25], f"{shown}")
         check("1p success: the issues block names each target's issue",
               "- Line 5 (major/distortion): line 5 distorts the source" in patch["prompt"]
               and "- Line 22 (major/distortion): line 22 distorts the source"
@@ -418,10 +433,18 @@ def case_1_patch_success() -> None:
               in res.out, res.out[-600:])
         splice = next((s for s in res.saves if s.get("stage") == "VALIDATE"
                        and s.get("patch_attempts") == 1), {})
-        check("1r success: the splice save holds the patched draft, the addressed "
-              "reasons dropped, no pending job",
-              splice.get("lines") == expect and splice.get("feedback") == []
+        reviewed = ["Line 5: review 1 found a distortion",
+                    "Line 22: review 1 found a distortion"]
+        check("1r success: the splice save holds the patched draft and no pending "
+              "job; the reasons stay, marked, until the re-review gives a verdict",
+              splice.get("lines") == expect and splice.get("feedback") == reviewed
+              and splice.get("patch_feedback_mark") == 0
               and "patch" not in splice and splice.get("attempt") == 0, f"{splice}")
+        accepted = next((s for s in res.saves if s.get("stage") == "GLOSSARY_EXPAND"), {})
+        check("1r2 success: the passing re-review drops the addressed reasons and "
+              "the mark",
+              accepted.get("feedback") == [] and "patch_feedback_mark" not in accepted,
+              f"{accepted.get('feedback')}")
         body = translated_body(proj)
         check("1s success: the delivered chapter carries the patched lines",
               "Patched1 line 5." in body and "Patched1 line 22." in body
@@ -430,6 +453,16 @@ def case_1_patch_success() -> None:
         check("1t success: chapter_end counts one full attempt and lists PATCH",
               ends and ends[0].get("attempts") == 1
               and "PATCH" in (ends[0].get("stages_run") or []), f"{ends}")
+        resolved = [{k: e.get(k) for k in ("chapter", "attempt", "patches")}
+                    for e in named(events, "patch_resolved")]
+        check("1u success: one patch_resolved for the attempt the patch rescued",
+              resolved == [{"chapter": CHAPTER, "attempt": 1, "patches": 1}],
+              f"{resolved}")
+        data = logdashboard.collect(proj)
+        check("1v success: the dashboard counts the patch applied and resolved",
+              data["patches"] == {"applied": 1, "resolved": 1, "escalated": 0}
+              and "Targeted patches: 1 applied, 1 resolved, 0 escalated (hit-rate 100%)"
+              in logdashboard.render(data), f"{data['patches']}")
 
 
 INELIGIBLE = [
@@ -551,8 +584,9 @@ def assert_escalation(label, reason, res, fake, events, rejected, latest,
     check(f"3 {label}: rejected is the last rejected draft",
           tail.get("rejected") == rejected,
           f"{(tail.get('rejected') or [])[:6]}")
-    check(f"3 {label}: the patch budget and job are cleared",
-          tail.get("patch_attempts") == 0 and "patch" not in tail, f"{tail}")
+    check(f"3 {label}: the patch budget, job and feedback mark are cleared",
+          tail.get("patch_attempts") == 0 and "patch" not in tail
+          and "patch_feedback_mark" not in tail, f"{tail}")
     failed = named(events, "attempt_failed")
     check(f"3 {label}: one attempt_failed, at {failed_stage}",
           len(failed) == 1 and failed[0].get("stage") == failed_stage
@@ -628,9 +662,11 @@ def case_3_escalation_exhausted() -> None:
         events = timeline(proj)
         rejected = draft(1)
         rejected[4] = "Patched1 line 5."
-        assert_escalation("exhausted (untargetable re-review)", "exhausted", res,
+        assert_escalation("untargetable (line-0 re-review)", "untargetable", res,
                           fake, events, rejected,
                           ["Line 0: the register drifts throughout"])
+        check("3 untargetable: the re-review came with budget left (1 of 2 spent)",
+              [e.get("patch") for e in named(events, "patch_applied")] == [1], "")
 
 
 def case_3_escalation_validate() -> None:
@@ -686,6 +722,12 @@ def case_4_bound() -> None:
         ends = named(events, "chapter_end")
         check("4g bound: chapter_end counts full attempts only",
               ends and ends[0].get("attempts") == 3, f"{ends}")
+        data = logdashboard.collect(proj)
+        check("4k bound: the dashboard reads the always-failing chapter as a 0% "
+              "hit-rate",
+              data["patches"] == {"applied": 6, "resolved": 0, "escalated": 3}
+              and "Targeted patches: 6 applied, 0 resolved, 3 escalated (hit-rate 0%)"
+              in logdashboard.render(data), f"{data['patches']}")
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), {"max_attempts": 2, "patch_max_attempts": 1})
         fake = Fake(faith=lambda n, p: fail(5, n=n))
@@ -772,6 +814,12 @@ def case_5_crash_after_splice() -> None:
               state.get("stage") == "VALIDATE" and state.get("lines") == patched
               and state.get("attempt") == 0 and state.get("patch_attempts") == 1
               and "patch" not in state, f"{state}")
+        md = (proj / "draft" / "CHAPTER_0001.md").read_text(encoding="utf-8")
+        lj = json.loads((proj / "draft" / "CHAPTER_0001.lines.json")
+                        .read_text(encoding="utf-8"))
+        check("5i2 crash@splice: the draft files were patched before the splice save",
+              "Patched1 line 5." in md and "Patched1 line 22." in md
+              and "Draft1 line 5." not in md and lj.get("lines") == patched, md[:200])
         second = Fake(faith=lambda n, p: PASS)
         res2 = run(proj, second)
         kinds = [c["kind"] for c in second.calls]
@@ -915,8 +963,13 @@ def case_7_whipsaw() -> None:
         res = run(proj, fake, verify=[])
         events = timeline(proj)
         declines = [e.get("declined") for e in named(events, "term_declines")]
+        line10 = [faith_arrays(c["prompt"])[1][9]["t"] for c in fake.of("faith")[:3]]
         check("7a whipsaw: the patches flipped the pin decline -> comply -> decline",
-              declines[:3] == [["灵石"], [], ["灵石"]], f"{declines}")
+              line10 == ["Draft1 line 10.", "He picked up a spirit stone.",
+                         "He picked up a rock."], f"{line10}")
+        check("7a2 whipsaw: the patch rounds recorded no term_declines, only the "
+              "attempt's first rejection did",
+              declines == [["灵石"]], f"{declines}")
         check("7b whipsaw: no term_whipsaw stop",
               not named(events, "term_whipsaw")
               and "stopped retranslation" not in res.out, "")
@@ -964,6 +1017,319 @@ def case_8_speech() -> None:
               res.outcome == "translated" and len(recs) == 1, f"{recs}")
 
 
+def case_9_feedback_until_verdict() -> None:
+    reason = "Line 1: omits the speaker's warning about the sword"
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        fake = Fake(faith=lambda n, p: fail(1, n=n, reasons=[reason]) if n == 1 else PASS,
+                    patch=lambda n, t, r: {"lines": [{"i": 1, "t": "Listen to me."}]})
+        res = run(proj, fake)
+        second = fake.of("translate")[1]["prompt"]
+        check("9a validate: the original FAITH reason reaches the full retry",
+              f"- {reason}" in second
+              and [e.get("reason") for e in named(timeline(proj), "patch_escalated")]
+              == ["validate"], second[:300])
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        reason = "Line 5: omits the warning about the sword"
+        fake = Fake(faith=lambda n, p: fail(5, n=n, reasons=[reason]) if n == 1
+                    else ("the reviewer wrote prose" if n == 2 else PASS))
+        res = run(proj, fake)
+        events = timeline(proj)
+        second = fake.of("translate")[1]["prompt"] if fake.count("translate") > 1 else ""
+        rejected = draft(1)
+        rejected[4] = "Patched1 line 5."
+        assert_escalation("faith_error", "faith_error", res, fake, events, rejected,
+                          [reason])
+        check("9b faith_error: the FAITH failure itself is reported to the retry too",
+              "- FAITH review failed: " in second, "")
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td), {"patch_max_attempts": 1})
+        stale, fresh = "Line 5: the stale reading", "Line 5: the fresh reading"
+        fake = Fake(faith=lambda n, p: fail(5, n=n, reasons=[stale if n == 1 else fresh])
+                    if n <= 2 else PASS)
+        run(proj, fake)
+        second = fake.of("translate")[1]["prompt"]
+        check("9c re-rejection: the latest verdict's reason replaces the stale one",
+              f"- {fresh}" in second and stale not in second, second[:300])
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td), {"patch_max_attempts": 1})
+        same = "Line 5: the same defect, reported twice"
+        fake = Fake(faith=lambda n, p: fail(5, n=n, reasons=[same]) if n <= 2 else PASS)
+        run(proj, fake)
+        second = fake.of("translate")[1]["prompt"]
+        check("9d re-rejection: a reason the re-review repeats appears once",
+              second.count(same) == 1, f"{second.count(same)}")
+
+
+def case_10_whipsaw_parity() -> None:
+    def line_text(n, i, src):
+        if not src.strip():
+            return ""
+        if n >= 2 and i in (10, 11):
+            return "The spirit stone glowed."
+        return draft_line(n, i, src)
+
+    def patch(n, targets, rejected):
+        if 10 in targets:
+            return {"lines": [{"i": t, "t": "A rock."} for t in targets]}
+        return default_patch(n, targets, rejected)
+
+    runs = {}
+    for budget in (1, 0):
+        with tempfile.TemporaryDirectory() as td:
+            proj = make_project(Path(td), {"max_attempts": 5, "patch_max_attempts": budget},
+                                terms=GLOSSARY)
+            fake = Fake(faith=lambda n, p: fail(10, 11, n=n) if n == 5 else fail(5, n=n),
+                        patch=patch, line_text=line_text)
+            res = run(proj, fake, verify=[])
+            runs[budget] = (res, fake, timeline(proj), state_file(proj))
+    (on, on_fake, on_ev, on_state), (off, _, off_ev, off_state) = runs[1], runs[0]
+    check("10a whipsaw parity: patching on, the sawtooth patch makes no whipsaw stop",
+          on_fake.count("patch") == 5 and not named(on_ev, "term_whipsaw")
+          and "stopped retranslation" not in on.out, f"{[c['kind'] for c in on_fake.calls]}")
+    check("10b whipsaw parity: both runs end the way the unpatched run does",
+          on.outcome == off.outcome == "needs-review"
+          and "gave up after 5 attempts" in on.out and "gave up after 5 attempts" in off.out
+          and not named(off_ev, "term_whipsaw"), f"{on.outcome} {off.outcome}")
+    check("10c whipsaw parity: the decline history is identical, one entry per full "
+          "attempt",
+          on_state.get("term_declines") == off_state.get("term_declines")
+          and len(on_state.get("term_declines") or []) == 5,
+          f"{on_state.get('term_declines')} {off_state.get('term_declines')}")
+
+
+LEGACY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["SUCCESS", "FAILURE"]},
+        "reasons": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["verdict", "reasons"],
+    "additionalProperties": False,
+}
+
+
+def legacy_faithfulness(note: bool = True) -> str:
+    text = (TEMPLATES / "faithfulness.md").read_text(encoding="utf-8")
+    start = text.index("[Source Text]\n\nEach line is ")
+    text = text[:start] + "[Source Text]\n\n" + text[text.index("{{source_lines}}"):]
+    text = text[:text.index("[Line Anchors]")]
+    text += ('Return ONE JSON object: {"verdict": "SUCCESS" or "FAILURE", '
+             '"reasons": ["<concrete, actionable reason with line numbers>"]}. '
+             "Only when FAILURE, list every concrete reason; on SUCCESS the "
+             "reasons array must be empty. Output ONLY the JSON object.\n")
+    if note:
+        text += "Project note: this project keeps its own reviewer prompt.\n"
+    return text
+
+
+def case_11_legacy_faithfulness() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        (proj / "templates").mkdir()
+        (proj / "templates" / "faithfulness.md").write_text(
+            legacy_faithfulness(), encoding="utf-8", newline="\n")
+        fake = Fake(faith=lambda n, p: fail(5, 22, n=n) if n == 1 else PASS)
+        res = run(proj, fake)
+        events = timeline(proj)
+        faith = fake.of("faith")[0]
+        check("11a legacy: the custom template keeps its text and has no \"issues\"",
+              '"issues"' not in faith["prompt"]
+              and "Project note: this project keeps its own reviewer prompt." in faith["prompt"],
+              faith["prompt"][-300:])
+        check("11b legacy: FAITH gets the pre-patching verdict schema",
+              faith["json_schema"] is pipeline.LEGACY_VERDICT_SCHEMA
+              and pipeline.LEGACY_VERDICT_SCHEMA == LEGACY_SCHEMA, "")
+        check("11c legacy: FAITH gets the pre-patching plain string arrays",
+              json.dumps(source_lines(), ensure_ascii=False) in faith["prompt"]
+              and json.dumps(draft(1), ensure_ascii=False) in faith["prompt"]
+              and '{"i": 1,' not in faith["prompt"], "")
+        check("11d legacy: issues in the reply never patch; the full retry runs",
+              fake.count("patch") == 0 and fake.count("translate") == 2
+              and res.outcome == "translated"
+              and not named(events, "patch_applied", "patch_escalated"),
+              f"{[c['kind'] for c in fake.calls]}")
+        check("11e legacy: the retry carries the reasons, not issue lines",
+              tail_save(res.saves, 1).get("feedback")
+              == ["Line 5: review 1 found a distortion",
+                  "Line 22: review 1 found a distortion"], "")
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        (proj / "templates").mkdir()
+        (proj / "templates" / "faithfulness.md").write_text(
+            legacy_faithfulness(), encoding="utf-8", newline="\n")
+        fake = Fake(faith=lambda n, p: {"verdict": "FAILURE", "reasons": [],
+                                        "issues": [issue(5)]} if n == 1 else PASS)
+        res = run(proj, fake)
+        check("11f legacy: a rejection with no reasons gets the generic reason, as "
+              "before",
+              tail_save(res.saves, 1).get("feedback")
+              == ["faithfulness review rejected the translation without giving reasons"],
+              f"{tail_save(res.saves, 1).get('feedback')}")
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        (proj / "templates").mkdir()
+        shipped = legacy_faithfulness(note=False).encode("utf-8")
+        (proj / "templates" / "faithfulness.md").write_bytes(shipped)
+        fake = Fake(faith=lambda n, p: fail(5, n=n) if n == 1 else PASS)
+        run(proj, fake)
+        check("11g legacy: a byte-identical copy of the pre-patching shipped template "
+              "is a leftover, resolves to the shipped template, and patches",
+              hashlib.sha256(shipped).hexdigest()
+              == "91b104cf9ade72da6c83044c5cbe06d3f2cc20b39d7ebad828286eff2a5b8b14"
+              and fake.of("faith")[0]["json_schema"] is pipeline.VERDICT_SCHEMA
+              and fake.count("patch") == 1, f"{[c['kind'] for c in fake.calls]}")
+
+
+def case_12_selector_failures() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        v = fail(5)
+        v["reasons"] = ["Line 5: distortion; see also line " + "9" * 5000]
+        fake = Fake(faith=lambda n, p: v if n == 1 else PASS)
+        res = run(proj, fake)
+        check("12a 5000-digit citation: no crash, the full retry runs",
+              res.exc is None and res.outcome == "translated"
+              and fake.count("patch") == 0 and fake.count("translate") == 2,
+              f"{res.outcome} {res.exc!r} {[c['kind'] for c in fake.calls]}")
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        real = pipeline._select_patch_targets
+
+        def broken(*args, **kwargs):
+            raise ValueError("selector bug")
+        pipeline._select_patch_targets = broken
+        try:
+            fake = Fake(faith=lambda n, p: fail(5, n=n) if n == 1 else PASS)
+            res = run(proj, fake)
+        finally:
+            pipeline._select_patch_targets = real
+        check("12b a selector that raises means no targets: the full retry runs",
+              res.exc is None and res.outcome == "translated"
+              and fake.count("patch") == 0 and fake.count("translate") == 2
+              and not named(timeline(proj), "patch_applied", "patch_escalated"),
+              f"{res.outcome} {res.exc!r}")
+
+
+def case_13_resume_sanitation() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        run(proj, Fake(faith=lambda n, p: fail(5, n=n) if n == 1 else PASS,
+                       crash={("patch", 1)}))
+        cfg_path = proj / "config.json"
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg["patch_max_attempts"] = 0
+        cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+        before = len(timeline(proj))
+        fake = Fake(faith=lambda n, p: PASS)
+        res = run(proj, fake)
+        events = timeline(proj)[before:]
+        kinds = [c["kind"] for c in fake.calls]
+        check("13a disabled: a pending job is dropped without a PATCH call",
+              "patch" not in kinds and kinds[0] == "translate"
+              and "PATCH" not in [e["stage"] for e in begins(events)]
+              and res.outcome == "translated", f"{kinds}")
+        esc = [(e.get("attempt"), e.get("reason")) for e in named(events, "patch_escalated")]
+        check("13b disabled: one patch_escalated, reason disabled, then the full retry",
+              esc == [(1, "disabled")]
+              and "[warn] patch escalated (disabled) - full retranslation" in res.out
+              and [e.get("stage") for e in named(events, "attempt_failed")] == ["FAITH"],
+              f"{esc}")
+        prompt = fake.of("translate")[0]["prompt"]
+        check("13c disabled: the retry carries the FAITH reason and the rejected draft",
+              "- Line 5: review 1 found a distortion" in prompt
+              and frag(5, "Draft1 line 5.") in prompt, "")
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        run(proj, Fake(faith=lambda n, p: fail(5, n=n) if n == 1 else PASS,
+                       crash={("patch", 1)}))
+        (proj / "templates").mkdir()
+        (proj / "templates" / "faithfulness.md").write_text(
+            legacy_faithfulness(), encoding="utf-8", newline="\n")
+        fake = Fake(faith=lambda n, p: PASS)
+        res = run(proj, fake)
+        check("13d disabled: a project now on a legacy faithfulness.md drops the job too",
+              fake.count("patch") == 0
+              and [e.get("reason") for e in named(timeline(proj), "patch_escalated")]
+              == ["disabled"] and res.outcome == "translated",
+              f"{[c['kind'] for c in fake.calls]}")
+    for bad in (-3, True, "1", 1.5, None):
+        with tempfile.TemporaryDirectory() as td:
+            proj = make_project(Path(td), {"max_attempts": 1})
+            run(proj, Fake(faith=lambda n, p: fail(5, n=n), crash={("patch", 1)}))
+            path = proj / "draft" / "CHAPTER_0001.state.json"
+            state = json.loads(path.read_text(encoding="utf-8"))
+            state["patch_attempts"] = bad
+            path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            fake = Fake(faith=lambda n, p: fail(5, n=n))
+            res = run(proj, fake)
+            check(f"13e patch_attempts {bad!r}: coerced to 0, the budget still bounds "
+                  "the attempt",
+                  (fake.count("patch"), fake.count("faith")) == (2, 2)
+                  and res.outcome == "needs-review",
+                  f"{[c['kind'] for c in fake.calls]} {res.outcome}")
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        run(proj, Fake(faith=lambda n, p: fail(5, 22, n=n) if n == 1 else PASS),
+            crash_after=lambda s: s.get("stage") == "VALIDATE"
+            and s.get("patch_attempts") == 1)
+        path = proj / "draft" / "CHAPTER_0001.state.json"
+        state = json.loads(path.read_text(encoding="utf-8"))
+        state["lines"] = None
+        state["patch"] = {"targets": [5], "issues": [], "feedback_mark": 0}
+        path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        before = len(timeline(proj))
+        res = run(proj, Fake(faith=lambda n, p: PASS))
+        first = res.saves[0] if res.saves else {}
+        check("13f reset: a state forced back to TRANSLATE drops the job, the mark "
+              "and the patch budget",
+              first.get("patch_attempts") == 0 and "patch" not in first
+              and "patch_feedback_mark" not in first and res.outcome == "translated"
+              and all(e.get("round") == 0 for e in begins(timeline(proj)[before:])),
+              f"{first}")
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td))
+        run(proj, Fake(faith=lambda n, p: fail(5, n=n) if n == 1 else PASS,
+                       crash={("patch", 1)}))
+        path = proj / "draft" / "CHAPTER_0001.state.json"
+        state = json.loads(path.read_text(encoding="utf-8"))
+        state["patch"]["targets"] = []
+        path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        fresh = "Line 5: the re-review's own reading"
+        fake = Fake(faith=lambda n, p: fail(5, n=n, reasons=[fresh]) if n == 1 else PASS)
+        res = run(proj, fake)
+        job = next((s for s in res.saves if s.get("stage") == "PATCH"), {})
+        check("13g rescue: a job-less PATCH state re-runs FAITH with the stale reasons "
+              "cut at the job's mark",
+              [c["kind"] for c in fake.calls][:3] == ["faith", "patch", "faith"]
+              and job.get("feedback") == [fresh] and res.outcome == "translated",
+              f"{job.get('feedback')} {[c['kind'] for c in fake.calls]}")
+
+
+def case_14_whipsaw_in_patch_round() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        proj = make_project(Path(td), terms=GLOSSARY)
+        run(proj, Fake(faith=lambda n, p: fail(5, n=n) if n == 1 else PASS),
+            verify=[], crash_after=lambda s: s.get("stage") == "VALIDATE"
+            and s.get("patch_attempts") == 1)
+        path = proj / "draft" / "CHAPTER_0001.state.json"
+        state = json.loads(path.read_text(encoding="utf-8"))
+        state["term_declines"] = [["灵石"], [], ["灵石"]]
+        path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        before = len(timeline(proj))
+        fake = Fake(faith=lambda n, p: fail(5, n=n))
+        res = run(proj, fake, verify=[])
+        events = timeline(proj)[before:]
+        check("14a whipsaw in a patch round: one patch_escalated, reason whipsaw, "
+              "before the stop",
+              [e.get("reason") for e in named(events, "patch_escalated")] == ["whipsaw"]
+              and named(events, "term_whipsaw") and res.outcome == "needs-review"
+              and "[warn] patch escalated (whipsaw) - full retranslation" in res.out
+              and "stopped retranslation" in res.out and fake.count("patch") == 0,
+              f"{[e.get('event') for e in events]}")
+
+
 def main() -> int:
     if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -972,7 +1338,10 @@ def main() -> int:
                  case_3_escalation_exhausted, case_3_escalation_validate,
                  case_4_bound, case_5_crash_during_patch, case_5_crash_after_splice,
                  case_5_patch_state_without_job, case_6_consensus_patch,
-                 case_7_whipsaw, case_8_speech):
+                 case_7_whipsaw, case_8_speech, case_9_feedback_until_verdict,
+                 case_10_whipsaw_parity, case_11_legacy_faithfulness,
+                 case_12_selector_failures, case_13_resume_sanitation,
+                 case_14_whipsaw_in_patch_round):
         case()
     print(f"\n{PASSED} passed, {len(FAILED)} failed")
     if FAILED:

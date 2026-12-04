@@ -54,7 +54,9 @@ actually carried a body in a `<details>` block.
 retained log in one self-contained page — a per-chapter ledger of stage
 durations tinted by outcome, token spend per job and per model, gate verdicts,
 the unclosed-run crash signal, the targeted-patch tally (`Targeted patches: A
-applied, E escalated (hit-rate X%)`, shown only when the run patched), the
+applied, R resolved, E escalated (hit-rate X%)`, X = resolved ÷ (resolved +
+escalated) as a whole percent or `n/a` while both are 0, shown only when a
+count is above zero), the
 epub build history, and a **call ledger**
 listing every model call of every chapter's latest run. The same write also
 emits **`logs/report.json`**, the `collect()` output behind the page: the
@@ -522,8 +524,10 @@ patch** — the order is deliberate, and nothing above changes because of it.
 The reviewer anchors each defect to a line (`Line N: ...`, plus an `issues`
 entry with a severity), and when the critical and major ones sit on a few
 real lines the PATCH stage re-translates just those lines against a few
-read-only lines of context, splices them in, and sends the whole chapter
-back through VALIDATE → BALANCE → FAITH:
+read-only non-empty lines of context on each side and the glossary,
+background and speech guidance for them, splices them in, and re-verifies
+every applied patch by sending the whole chapter back through VALIDATE →
+BALANCE → FAITH:
 
 ```
 [CHAPTER_0042] [init] PATCH (attempt 1): patch 1/2, lines 12, 37
@@ -537,30 +541,39 @@ How it meets the glossary policy above:
   `glossary_overbind_autofix` off. The defect came from the glossary, so
   patching the same lines against the same (or a just-corrected) glossary is
   unsafe; the chapter takes the full retry, and a `retire` keeps its
-  fix-retry grant exactly as before.
+  fix-retry grant exactly as before. An investigation that considered the
+  chapter but hit errors disqualifies it too: over-binding was not ruled
+  out.
 - **The whipsaw stop wins outright**: it returns the chapter as
-  needs-review before the patch decision is ever reached.
-- **A patch round's rejection replaces, not appends, the attempt's
-  `term_declines` entry.** The whipsaw history stays one entry per full
-  attempt, so a patch flipping a term between declined and complied can
-  never manufacture the decline/comply/decline sawtooth on its own — only
-  full attempts can.
+  needs-review before the patch decision is ever reached (a patched draft
+  stopped this way logs `patch_escalated` with reason `whipsaw`).
+- **A patch round's rejection records no `term_declines` entry.** The
+  entry is written once per full attempt, on its first FAITH failure, so
+  the whipsaw history is exactly the one a run without patching would build
+  and a patch flipping a term between declined and complied can never
+  manufacture the decline/comply/decline sawtooth on its own — only full
+  attempts can.
 
 Patches spend no attempt: `patch_max_attempts` (default 2) bounds them per
 full attempt, and the budget resets only when the attempt fails. A rejection
-the selector cannot target (a `Line 0` problem, a reason citing no line, too
-many lines for `patch_max_lines` / `patch_max_fraction`, budget spent), a
-patch reply that is malformed, mis-indexed, empty or unchanged, an error
-inside the stage, and a patched draft that fails VALIDATE or is rejected
-again with nothing left to patch all fall back to the full retranslation
-the chapter always had. Every such fallback after a patch was attempted
-is announced as `[warn] patch escalated (<reason>) - full retranslation`
-with a `patch_escalated` trace event; a chapter that never patched prints
-no patch line and logs no `patch_*` event. The
-reasons a successful patch fixed are dropped from the feedback, so a later
-full retry is not told to repair what is already repaired. The selection
-rules, the state it saves and the call bound are in `file-formats.md` §
-Draft artifacts; `status --why` reads the same feedback either way.
+the selector cannot target (a `Line 0` problem, an `alignment` issue, an
+unknown severity or category, a reason citing no line, too many lines for
+`patch_max_lines` / `patch_max_fraction`, budget spent), a patch reply that
+is malformed (a line break inside a line included), mis-indexed, empty or
+unchanged, an error inside the stage, and a patched draft that fails
+VALIDATE, whose review errors, or that is rejected again and cannot be
+patched all fall back to the full retranslation the chapter always had.
+Every such fallback once a chapter reached PATCH is announced as `[warn]
+patch escalated (<reason>) - full retranslation` with exactly one
+`patch_escalated` trace event per full attempt; a patched draft that passes
+logs `patch_resolved` instead, and a chapter that never reached PATCH
+prints no patch line and logs no `patch_*` event. The reasons a patch
+addressed leave the feedback only once the patched draft's review returns a
+verdict, so a later full retry is not told to repair what is already
+repaired — but a patched draft that fails VALIDATE or whose review errors
+hands the original reasons to the full retry. The selection rules, the
+state it saves and the call bound are in `file-formats.md` § Draft
+artifacts; `status --why` reads the same feedback either way.
 
 ## Speech and emphasis fidelity
 

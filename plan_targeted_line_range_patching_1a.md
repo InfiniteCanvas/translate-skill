@@ -37,6 +37,17 @@
 
    The FAITH prompt text and schema change globally and on purpose (§2.2, §3.1),
    so prompt bytes are outside this comparison.
+
+   **Declared exceptions** (verified deviations, D1 audit):
+   - A FAILURE with empty `reasons` but non-empty `issues` now saves feedback
+     synthesized from the issues instead of the generic "rejected ... without giving
+     reasons" line (§4.3.2).
+   - A project whose resolved `faithfulness.md` does not ask for `"issues"` keeps
+     the pre-change verdict schema and plain line arrays, and is never patched
+     (audit A6).
+   - The verdict bar is unchanged: severity grades the defects of a FAILURE and
+     never constrains the verdict. A SUCCESS carries empty `reasons` and `issues`
+     (audit A2 corrects §3.1).
 3. **Escalation.** On every escalation path (malformed patch, unchanged patch,
    exception, budget exhausted, patched draft fails VALIDATE or FAITH):
    - exactly one `patch_escalated` event, with `reason` from the fixed set in §4.4;
@@ -44,7 +55,9 @@
    - `state["rejected"]` equals the last rejected draft;
    - the next TRANSLATE prompt carries the latest verdict's reasons.
 4. **Bound.** Per full TRANSLATE attempt: at most `patch_max_attempts` PATCH calls
-   and `1 + patch_max_attempts` FAITH reviews. Per chapter: FAITH reviews
+   and `1 + patch_max_attempts` FAITH reviews. Each FAITH rejection can also trigger
+   one glossary investigation, and each BALANCE pass one cleanup judgment, so those
+   scale with the FAITH count (audit A4). Per chapter: FAITH reviews
    `<= (max_attempts + 1) * (1 + patch_max_attempts)`, where `+1` is the existing
    glossary fix-retry grant. A test asserts the exact counts for an always-failing
    chapter.

@@ -143,6 +143,16 @@ VERDICT_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+LEGACY_VERDICT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["SUCCESS", "FAILURE"]},
+        "reasons": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["verdict", "reasons"],
+    "additionalProperties": False,
+}
+
 PATCH_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -1263,30 +1273,37 @@ def _response_cut(resp: str) -> bool:
 
 _PATCH_SEVERITIES = ("critical", "major")
 
-_LINE_CITE_RE = re.compile(r"\blines?\s+(\d+(?:\s*(?:,|-|–|and|&)\s*\d+)*)",
-                           re.IGNORECASE)
+_LINE_CITE_RE = re.compile(
+    r"\blines?\s+(\d{1,6}(?:\s*(?:,|-|–|and|&|to|through|thru)\s*\d{1,6})*)",
+    re.IGNORECASE)
 
-_CITE_PART_RE = re.compile(r"(\d+)(?:\s*[-–]\s*(\d+))?")
+_CITE_PART_RE = re.compile(r"(\d{1,6})(?:\s*(?:-|–|to|through|thru)\s*(\d{1,6}))?",
+                           re.IGNORECASE)
 
 _SPEECH_BULLET_RE = re.compile(r"^- lines? (\d+)(?:-(\d+))?:")
 
 PATCH_ESCALATION_REASONS = ("malformed", "index_mismatch", "empty_line",
-                            "unchanged", "error", "exhausted", "validate")
+                            "unchanged", "error", "faith_error", "untargetable",
+                            "whipsaw", "disabled", "exhausted", "validate")
 
 
 def _cited_lines(reason: str, limit: int) -> list[int] | None:
     """Every line number a reason cites via "Line N" / "Lines N, M" /
-    "Lines N-M", in order; [] when it cites none.
+    "Lines N-M" / "Lines N to M" (also "through" / "thru"), in order; []
+    when it cites none.
 
-    A range is expanded, so every line inside it counts as cited. None when a
-    range runs backwards or spans more than `limit` lines: such a citation
-    cannot be anchored to a few issues and is treated as systemic."""
+    A number is at most six digits; a longer digit run is read as its first
+    six, which no issue line matches, so the reason stays unanchored. A
+    range is expanded, so every line inside it counts as cited. None when a
+    range runs backwards or spans more than `limit` lines (hi - lo >=
+    limit): such a citation cannot be anchored to a few issues and is
+    treated as systemic."""
     cited: list[int] = []
     for match in _LINE_CITE_RE.finditer(reason):
         for part in _CITE_PART_RE.finditer(match.group(1)):
             lo = int(part.group(1))
             hi = int(part.group(2)) if part.group(2) else lo
-            if hi < lo or hi - lo > limit:
+            if hi < lo or hi - lo >= limit:
                 return None
             cited.extend(range(lo, hi + 1))
     return cited
@@ -1303,17 +1320,29 @@ def _translator_pack_cap(cfg: dict) -> int:
 def _patch_output_estimate(src_lines: list[str], targets: list[int]) -> int:
     """Estimated output cost of re-translating `targets`: the TRANSLATE
     per-line estimator over the target source lines, plus the one-chunk
-    overhead the packer adds."""
+    overhead the packer adds. Used only for the eligibility check against
+    the translator's pack cap."""
     return sum(_line_output_cost(src_lines[t - 1]) for t in targets) + 256
 
 
-def _patch_max_tokens(src_lines: list[str], targets: list[int],
-                      pack_cap: int) -> int:
-    """The PATCH call's max_tokens: twice the targets' estimated output, never
-    below MIN_TRANSLATOR_MAX_TOKENS (room for a reasoning model to think) and
-    never above the translator's pack cap."""
-    estimate = _patch_output_estimate(src_lines, targets)
-    return min(pack_cap, max(MIN_TRANSLATOR_MAX_TOKENS, 2 * estimate))
+def _patch_max_tokens(cfg: dict) -> int:
+    """The PATCH call's max_tokens: the cap TRANSLATE sends for a single-part
+    chapter -- the wire cap, translate_max_output_tokens, which client.chat
+    then lowers per block. Never sized down from the targets' estimate."""
+    return int(_cfg_value(cfg, "translate_max_output_tokens"))
+
+
+def _patching_disabled(cfg: dict) -> bool:
+    """Is targeted patching switched off (any of patch_max_fraction /
+    patch_max_lines / patch_max_attempts <= 0)?"""
+    return (float(_cfg_value(cfg, "patch_max_fraction")) <= 0
+            or int(_cfg_value(cfg, "patch_max_lines")) <= 0
+            or int(_cfg_value(cfg, "patch_max_attempts")) <= 0)
+
+
+def _norm_label(value: Any) -> str:
+    """An issue's severity or category, compared case- and space-blind."""
+    return str(value).strip().lower()
 
 
 def _select_patch_targets(verdict: Any, src_lines: list[str], cfg: dict,
@@ -1326,35 +1355,48 @@ def _select_patch_targets(verdict: Any, src_lines: list[str], cfg: dict,
     disabled (any of patch_max_fraction / patch_max_lines /
     patch_max_attempts <= 0) or this attempt's budget is spent; whenever the
     glossary investigation confirmed any over-bound term, whatever was done
-    about it (patching against the same glossary is unsafe); whenever the
-    verdict has no critical/major issue; whenever an actionable issue is not
-    anchored to a real, non-empty source line (a non-int or bool `line`, line
-    0, out of range, or an empty source line); whenever a reason cites no
-    line, line 0, or a line absent from every issue (the reason is systemic);
-    and whenever the targets exceed patch_max_lines, the patch_max_fraction
-    share of the non-empty source lines, or the translator's pack cap.
+    about it (patching against the same glossary is unsafe), or considered
+    the chapter but hit errors, so over-binding was not ruled out; whenever
+    `reasons` is present and not a list; whenever any issue object carries a
+    severity outside ISSUE_SEVERITIES or a category outside ISSUE_CATEGORIES
+    (both compared stripped and lower-cased); whenever the verdict has no
+    critical/major issue; whenever an actionable issue is an "alignment"
+    issue (a line-alignment defect moves text between lines, which a splice
+    cannot repair); whenever an actionable issue is not anchored to a real,
+    non-empty source line (a non-int or bool `line`, line 0, out of range,
+    or an empty source line); whenever a reason cites no line, line 0, or a
+    line absent from every issue (the reason is systemic); and whenever the
+    targets exceed patch_max_lines, the patch_max_fraction share of the
+    non-empty source lines, or the translator's pack cap.
 
     A verdict with no `issues` key (a project's own faithfulness.md) has no
-    targets.
+    targets. Items of `issues` that are not objects are ignored.
     """
-    max_fraction = float(_cfg_value(cfg, "patch_max_fraction"))
-    max_lines = int(_cfg_value(cfg, "patch_max_lines"))
-    max_attempts = int(_cfg_value(cfg, "patch_max_attempts"))
-    if max_fraction <= 0 or max_lines <= 0 or max_attempts <= 0:
+    if _patching_disabled(cfg):
         return None
-    if patch_attempts >= max_attempts:
+    if patch_attempts >= int(_cfg_value(cfg, "patch_max_attempts")):
         return None
     if investigation and investigation.get("contaminated_terms"):
         return None
+    if investigation and investigation.get("errors") and investigation.get("considered"):
+        return None
     if not isinstance(verdict, dict):
+        return None
+    if "reasons" in verdict and not isinstance(verdict["reasons"], list):
         return None
     issues = verdict.get("issues")
     if not isinstance(issues, list):
         return None
-    actionable = [item for item in issues
-                  if isinstance(item, dict)
-                  and item.get("severity") in _PATCH_SEVERITIES]
+    objects = [item for item in issues if isinstance(item, dict)]
+    for item in objects:
+        if (_norm_label(item.get("severity")) not in ISSUE_SEVERITIES
+                or _norm_label(item.get("category")) not in ISSUE_CATEGORIES):
+            return None
+    actionable = [item for item in objects
+                  if _norm_label(item.get("severity")) in _PATCH_SEVERITIES]
     if not actionable:
+        return None
+    if any(_norm_label(item.get("category")) == "alignment" for item in actionable):
         return None
     n = len(src_lines)
     for item in actionable:
@@ -1363,12 +1405,10 @@ def _select_patch_targets(verdict: Any, src_lines: list[str], cfg: dict,
             return None
         if line < 1 or line > n or not src_lines[line - 1].strip():
             return None
-    issue_lines = {item.get("line") for item in issues
-                   if isinstance(item, dict)
-                   and isinstance(item.get("line"), int)
+    issue_lines = {item.get("line") for item in objects
+                   if isinstance(item.get("line"), int)
                    and not isinstance(item.get("line"), bool)}
-    reasons = verdict.get("reasons")
-    for reason in (reasons if isinstance(reasons, list) else []):
+    for reason in verdict.get("reasons") or []:
         text = str(reason)
         if not text.strip():
             continue
@@ -1378,10 +1418,11 @@ def _select_patch_targets(verdict: Any, src_lines: list[str], cfg: dict,
         if any(c < 1 or c not in issue_lines for c in cited):
             return None
     targets = sorted({item["line"] for item in actionable})
-    if not targets or len(targets) > max_lines:
+    if not targets or len(targets) > int(_cfg_value(cfg, "patch_max_lines")):
         return None
     non_empty = sum(1 for line in src_lines if line.strip())
-    if non_empty <= 0 or len(targets) / non_empty > max_fraction:
+    if non_empty <= 0 or len(targets) / non_empty > float(
+            _cfg_value(cfg, "patch_max_fraction")):
         return None
     if _patch_output_estimate(src_lines, targets) > _translator_pack_cap(cfg):
         return None
@@ -1393,14 +1434,26 @@ def _build_patch_windows(src_lines: list[str], cur_lines: list[str],
                          ) -> list[tuple[int, int]]:
     """The read-only context spans around the targets, 1-based and inclusive.
 
-    Each target t gets [max(1, t - window), min(n, t + window)]; spans merge
-    when the next one starts at or before the previous end + 1, so touching
-    and overlapping windows become one."""
+    Each target t extends left and right until that side includes `window`
+    NON-EMPTY source lines, or reaches the chapter edge; empty lines met on
+    the way are part of the span (they carry their own line numbers) but do
+    not count toward the window. Spans merge when the next one starts at or
+    before the previous end + 1, so touching and overlapping windows become
+    one."""
     n = len(src_lines)
     w = max(0, int(window))
     spans: list[tuple[int, int]] = []
     for t in sorted(set(targets)):
-        start, end = max(1, t - w), min(n, t + w)
+        start, seen = t, 0
+        while start > 1 and seen < w:
+            start -= 1
+            if src_lines[start - 1].strip():
+                seen += 1
+        end, seen = t, 0
+        while end < n and seen < w:
+            end += 1
+            if src_lines[end - 1].strip():
+                seen += 1
         if spans and start <= spans[-1][1] + 1:
             spans[-1] = (spans[-1][0], max(spans[-1][1], end))
         else:
@@ -1464,8 +1517,9 @@ def _check_patch_response(resp: str, src_lines: list[str],
     """Validate a PATCH reply and splice it into a copy of `cur_lines`.
 
     Returns (patched_lines, None, "") on success, else (None, reason,
-    detail) with reason one of: "malformed" (unparseable, or not
-    {"lines": [{"i": int, "t": str}, ...]}), "index_mismatch" (the i set is
+    detail) with reason one of: "malformed" (unparseable, not
+    {"lines": [{"i": int, "t": str}, ...]}, or a t holding a line break --
+    one source line is one translated line), "index_mismatch" (the i set is
     not exactly the target set, duplicates included), "empty_line" (an
     empty t for a non-empty source line), "unchanged" (no target's text
     differs from the current line)."""
@@ -1479,6 +1533,10 @@ def _check_patch_response(resp: str, src_lines: list[str],
             and not isinstance(x.get("i"), bool)
             and isinstance(x.get("t"), str) for x in got):
         return None, "malformed", 'expected {"lines": [{"i": <int>, "t": "<text>"}]}'
+    broken = sorted(x["i"] for x in got if "\n" in x["t"] or "\r" in x["t"])
+    if broken:
+        return None, "malformed", ("line break inside t for line(s) "
+                                   + ", ".join(map(str, broken)))
     indexes = [x["i"] for x in got]
     if len(indexes) != len(set(indexes)) or set(indexes) != set(targets):
         return None, "index_mismatch", (
@@ -1494,6 +1552,11 @@ def _check_patch_response(resp: str, src_lines: list[str],
     for t in targets:
         patched[t - 1] = by_index[t]
     return patched, None, ""
+
+
+def _is_count(value: Any) -> bool:
+    """Is `value` a non-negative int (a bool is not one)?"""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
 def _valid_patch_job(job: Any) -> bool:
@@ -1730,31 +1793,25 @@ def _save_glossary_changes(project_dir: Path, g: dict,
 
 def _record_term_declines(project_dir: Path, cfg: dict, g: dict, state: dict,
                           file: str, source_body: str,
-                          lines: list[str], tag: str,
-                          replace_last: bool = False) -> list[str]:
+                          lines: list[str], tag: str) -> list[str]:
     """Append this attempt's declined pinned terms to state["term_declines"].
 
     Free arithmetic (lib/verify.declined_terms -- the same rows the balance
     advisory and the investigation's pre-filter classify on), recorded once
-    per FAITH failure. The history is what _contested_term reads for the
-    whipsaw pattern, so it must survive resumes like every other piece of
-    chapter state; a None entry would mean the counting itself failed, which
+    per full attempt, on its FIRST FAITH failure (patch round 0). A
+    rejection inside a patch round records nothing -- no entry, no
+    replacement, no event -- so the history is exactly the one a run without
+    patching would build, and a patch can never manufacture the
+    decline/comply/decline sawtooth on its own. The history is what
+    _contested_term reads for the whipsaw pattern, so it must survive
+    resumes like every other piece of chapter state; a None entry would mean the counting itself failed, which
     is not a shape this caller can produce (VALIDATE has already guaranteed
     the line counts match by the time FAITH runs) but the detector treats
     defensively anyway.
-
-    `replace_last` is set for a rejection inside a patch round: the entry
-    then REPLACES the current full attempt's last one instead of appending,
-    so the whipsaw history stays one entry per full attempt and a patch can
-    never manufacture the decline/comply/decline sawtooth on its own.
     """
     from lib import verify as verify_mod
     declined = verify_mod.declined_terms(cfg, g, source_body, lines)
-    history = state.setdefault("term_declines", [])
-    if replace_last and history:
-        history[-1] = declined
-    else:
-        history.append(declined)
+    state.setdefault("term_declines", []).append(declined)
     logger.log_event(project_dir, {"event": "term_declines", "chapter": file,
                                    "attempt": int(state.get("attempt", 0)) + 1,
                                    "declined": declined})
@@ -1973,7 +2030,8 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
     state.setdefault("rejected", None)
     state.setdefault("term_declines", [])
     state.setdefault("glossary_fixed", [])
-    state.setdefault("patch_attempts", 0)
+    if not _is_count(state.get("patch_attempts")):
+        state["patch_attempts"] = 0
 
     if state["stage"] not in STAGES:
         state["stage"] = "TRANSLATE"
@@ -1981,13 +2039,28 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
         if state["stage"] in ("GLOSSARY_EXPAND", "FAITH"):
             state["stage"] = "FAITH"
         state["pipeline"] = STATE_VERSION
+    rescued_mark: Any = None
+    rescued = False
     if state["stage"] == "PATCH" and not _valid_patch_job(state.get("patch")):
-        state.pop("patch", None)
+        stale_job = state.pop("patch", None)
+        rescued_mark = (stale_job.get("feedback_mark")
+                        if isinstance(stale_job, dict) else None)
+        if not _is_count(rescued_mark):
+            rescued_mark = state.get("patch_feedback_mark")
+        rescued = True
         state["stage"] = "FAITH"
     if _STAGE_IDX[state["stage"]] > _STAGE_IDX["TRANSLATE"] and (
         state["lines"] is None or state["title"] is None
     ):
         state["stage"] = "TRANSLATE"
+    if state["stage"] == "TRANSLATE":
+        state.pop("patch", None)
+        state.pop("patch_feedback_mark", None)
+        state["patch_attempts"] = 0
+    elif rescued:
+        state.pop("patch_feedback_mark", None)
+        if _is_count(rescued_mark) and rescued_mark <= len(state["feedback"]):
+            del state["feedback"][rescued_mark:]
     if _STAGE_IDX[state["stage"]] > _STAGE_IDX["TRANSLATE"]:
         print(f"{tag} [init] resuming at stage {state['stage']} (attempt {state['attempt']})")
     else:
@@ -2021,6 +2094,7 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
     tpl_glossary_merge = _load_template(templates_dir, "glossary_merge.md")
     tpl_glossary_cleanup = _load_template(templates_dir, "glossary_cleanup.md")
     tpl_faithfulness = _load_template(templates_dir, "faithfulness.md")
+    faith_anchored = '"issues"' in tpl_faithfulness
     tpl_tn_generate = _load_template(templates_dir, "tn_generate.md")
 
     max_attempts = int(_cfg_value(cfg, "max_attempts"))
@@ -2091,6 +2165,16 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
             "event": "gate", "chapter": file, "stage": stage,
             "verdict": verdict, "reasons": list(reasons),
             "round": patch_round()})
+
+    def log_escalation(reason: str, detail: str = "") -> None:
+        """One patch_escalated event, and its console line, for the full
+        attempt that entered PATCH and is leaving the targeted path for the
+        full-chapter retry. `reason` is one of PATCH_ESCALATION_REASONS."""
+        logger.log_event(project_dir, {
+            "event": "patch_escalated", "chapter": file,
+            "attempt": int(state["attempt"]) + 1, "reason": reason,
+            **({"detail": detail} if detail else {})})
+        print(f"{tag} [warn] patch escalated ({reason}) - full retranslation")
 
     def log_result(kind: str, **fields: Any) -> None:
         """The pipeline's reading of ONE model output: the verdict it
@@ -2422,61 +2506,72 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
 
         investigation = None
         faith_rejected = False
+        faith_errored = False
         faith_verdict: Any = None
         feedback_mark = len(state["feedback"])
         if failed_stage is None and start_idx <= _STAGE_IDX["FAITH"]:
             _t0 = stage_enter("FAITH")
             advance("FAITH")
             try:
+                faith_extra = {
+                    "balance_signals_section": balance_signals_section(),
+                    "background_section": background_section(
+                        novel_background, recap_section, neighbor_section
+                    ),
+                }
+                if faith_anchored:
+                    faith_extra["source_lines"] = json.dumps(
+                        [{"i": n, "t": ln}
+                         for n, ln in enumerate(source_lines, start=1)],
+                        ensure_ascii=False)
+                    faith_extra["translation_lines"] = json.dumps(
+                        [{"i": n, "t": ln}
+                         for n, ln in enumerate(lines, start=1)],
+                        ensure_ascii=False)
                 prompt = fill(
                     tpl_faithfulness,
-                    build_ctx(
-                        lines,
-                        extra={
-                            "source_lines": json.dumps(
-                                [{"i": n, "t": ln}
-                                 for n, ln in enumerate(source_lines, start=1)],
-                                ensure_ascii=False),
-                            "translation_lines": json.dumps(
-                                [{"i": n, "t": ln}
-                                 for n, ln in enumerate(lines, start=1)],
-                                ensure_ascii=False),
-                            "balance_signals_section": balance_signals_section(),
-                            "background_section": background_section(
-                                novel_background, recap_section, neighbor_section
-                            ),
-                        },
-                    ),
+                    build_ctx(lines, extra=faith_extra),
                     "faithfulness.md",
                 )
                 resp = _chat(project_dir, cfg, "reviewer", prompt,
-                              json_schema=VERDICT_SCHEMA, chapter=file)
+                              json_schema=(VERDICT_SCHEMA if faith_anchored
+                                           else LEGACY_VERDICT_SCHEMA),
+                              chapter=file)
                 data = client.extract_json(resp)
                 verdict = data.get("verdict") if isinstance(data, dict) else None
                 reasons = data.get("reasons") if isinstance(data, dict) else None
-                issues = data.get("issues") if isinstance(data, dict) else None
+                issues = (data.get("issues")
+                          if faith_anchored and isinstance(data, dict) else None)
+                stale_mark = state.pop("patch_feedback_mark", None)
+                if _is_count(stale_mark) and stale_mark <= len(state["feedback"]):
+                    del state["feedback"][stale_mark:]
                 if verdict != "SUCCESS":
-                    faith_verdict = data
+                    if faith_anchored:
+                        faith_verdict = data
                     fb = (
                         [str(r) for r in reasons if str(r).strip()]
                         if isinstance(reasons, list)
                         else []
                     )
-                    if not fb:
+                    if not fb and faith_anchored:
                         fb = _issues_feedback(issues)
                     if not fb:
                         fb = ["faithfulness review rejected the translation without giving reasons"]
                     feedback_mark = len(state["feedback"])
                     state["feedback"].extend(fb)
                     log_gate("FAITH", "fail", fb)
-                    log_result("faithfulness", verdict=verdict,
-                               reasons=fb, accepted=False,
-                               issues=issues if isinstance(issues, list) else [])
+                    if faith_anchored:
+                        log_result("faithfulness", verdict=verdict,
+                                   reasons=fb, accepted=False,
+                                   issues=issues if isinstance(issues, list) else [])
+                    else:
+                        log_result("faithfulness", verdict=verdict,
+                                   reasons=fb, accepted=False)
                     failed_stage = "FAITH"
                     faith_rejected = True
-                    _record_term_declines(project_dir, cfg, g, state, file,
-                                          body_for_counts, lines, tag,
-                                          replace_last=patch_round() > 0)
+                    if patch_round() == 0:
+                        _record_term_declines(project_dir, cfg, g, state, file,
+                                              body_for_counts, lines, tag)
                     investigation = _investigate_glossary_rejection(
                         project_dir, cfg, g, file, source_lines, lines, tag,
                         verify_on_faith)
@@ -2484,12 +2579,18 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                     log_gate("FAITH", "pass", [])
                     log_result("faithfulness", verdict=verdict,
                                reasons=[], accepted=True)
+                    if patch_round() > 0:
+                        logger.log_event(project_dir, {
+                            "event": "patch_resolved", "chapter": file,
+                            "attempt": int(state["attempt"]) + 1,
+                            "patches": patch_round()})
             except PipelineError:
                 raise
             except Exception as exc:
                 state["feedback"].append(f"FAITH review failed: {type(exc).__name__}: {exc}")
                 log_gate("FAITH", "error", [f"{type(exc).__name__}: {exc}"])
                 failed_stage = "FAITH"
+                faith_errored = True
             stage_exit("FAITH", _t0)
             if faith_rejected:
                 retired = _handle_overbind(project_dir, cfg, state, file, tag,
@@ -2512,6 +2613,8 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                         "event": "term_whipsaw", "chapter": file,
                         "term": contested, "pinned": pinned,
                         "decline_history": list(state["term_declines"])})
+                    if patch_round() > 0:
+                        log_escalation("whipsaw")
                     state.pop("glossary_fix_retry", None)
                     save_state(paths["draft"], file, state)
                     print(f"{tag} [FAIL] FAITH failed "
@@ -2523,15 +2626,22 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                     project.set_status(manifest, file, "needs-review")
                     project.save_manifest(project_dir, manifest)
                     return "needs-review", state, stages_run, attempts_run
-                targets = _select_patch_targets(faith_verdict, source_lines, cfg,
-                                                investigation, patch_round())
+                try:
+                    targets = _select_patch_targets(faith_verdict, source_lines, cfg,
+                                                    investigation, patch_round())
+                except PipelineError:
+                    raise
+                except Exception:
+                    targets = None
                 if targets is not None:
                     verdict_issues = faith_verdict.get("issues") or []
                     state["patch"] = {
                         "targets": targets,
                         "issues": [
-                            {key: item.get(key) for key in
-                             ("line", "severity", "category", "reason")}
+                            {"line": item.get("line"),
+                             "severity": _norm_label(item.get("severity")),
+                             "category": _norm_label(item.get("category")),
+                             "reason": item.get("reason")}
                             for item in verdict_issues
                             if isinstance(item, dict)
                             and not isinstance(item.get("line"), bool)
@@ -2543,6 +2653,13 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                     save_state(paths["draft"], file, state)
                     count_attempt = False
                     continue
+
+        if failed_stage is None and start_idx == _STAGE_IDX["PATCH"] and (
+                not faith_anchored or _patching_disabled(cfg)):
+            log_escalation("disabled")
+            state.pop("patch", None)
+            failed_stage = "FAITH"
+            patch_escalated = True
 
         if failed_stage is None and start_idx == _STAGE_IDX["PATCH"]:
             job = state["patch"]
@@ -2586,8 +2703,7 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                 resp = _chat(
                     project_dir, cfg, "translator", prompt,
                     json_schema=PATCH_SCHEMA,
-                    max_tokens=_patch_max_tokens(
-                        source_lines, targets, _translator_pack_cap(cfg)),
+                    max_tokens=_patch_max_tokens(cfg),
                     chapter=file, arbitration="patch")
                 patched, escalation, escalation_detail = _check_patch_response(
                     resp, source_lines, lines, targets)
@@ -2599,12 +2715,6 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                 escalation_detail = f"{type(exc).__name__}: {exc}"
             stage_exit("PATCH", _t0)
             if escalation is None and patched is not None:
-                state["lines"] = patched
-                state["patch_attempts"] = patch_index
-                del state["feedback"][int(job["feedback_mark"]):]
-                state.pop("patch", None)
-                state["stage"] = "VALIDATE"
-                save_state(paths["draft"], file, state)
                 project.write_chapter(
                     paths["draft"] / f"{stem}.md",
                     {**fm, "title": state["title"]}, "\n".join(patched))
@@ -2613,6 +2723,12 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                                ensure_ascii=False, indent=2) + "\n",
                     encoding="utf-8", newline="\n",
                 )
+                state["lines"] = patched
+                state["patch_attempts"] = patch_index
+                state["patch_feedback_mark"] = int(job["feedback_mark"])
+                state.pop("patch", None)
+                state["stage"] = "VALIDATE"
+                save_state(paths["draft"], file, state)
                 non_empty = sum(1 for line in source_lines if line.strip())
                 logger.log_event(project_dir, {
                     "event": "patch_applied", "chapter": file,
@@ -2624,13 +2740,7 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                       f"{len(targets)} line(s) - re-verifying")
                 count_attempt = False
                 continue
-            logger.log_event(project_dir, {
-                "event": "patch_escalated", "chapter": file,
-                "attempt": int(state["attempt"]) + 1,
-                "reason": escalation or "error",
-                **({"detail": escalation_detail} if escalation_detail else {})})
-            print(f"{tag} [warn] patch escalated ({escalation or 'error'}) - "
-                  "full retranslation")
+            log_escalation(escalation or "error", escalation_detail)
             state.pop("patch", None)
             failed_stage = "FAITH"
             patch_escalated = True
@@ -2734,13 +2844,17 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
 
         assert failed_stage is not None
         if not patch_escalated and patch_round() > 0:
-            reason = "validate" if failed_stage == "VALIDATE" else "exhausted"
-            logger.log_event(project_dir, {
-                "event": "patch_escalated", "chapter": file,
-                "attempt": int(state["attempt"]) + 1, "reason": reason})
-            print(f"{tag} [warn] patch escalated ({reason}) - full retranslation")
+            if failed_stage == "VALIDATE":
+                log_escalation("validate")
+            elif faith_errored:
+                log_escalation("faith_error")
+            elif patch_round() >= int(_cfg_value(cfg, "patch_max_attempts")):
+                log_escalation("exhausted")
+            else:
+                log_escalation("untargetable")
         state["patch_attempts"] = 0
         state.pop("patch", None)
+        state.pop("patch_feedback_mark", None)
         state["attempt"] = int(state["attempt"]) + 1
         state["stage"] = "TRANSLATE"
         if failed_stage != "TRANSLATE":

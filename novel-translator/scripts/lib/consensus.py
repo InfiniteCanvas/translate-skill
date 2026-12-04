@@ -43,6 +43,12 @@ Provider failures the provider itself calls irrecoverable (Z.AI auth, balance,
 invalid parameter, quota-exhausted) never reach the retry ladder at all --
 client raises LLMFatal on the first response.
 
+A call that names an `arbitration` raises the same way, but the decision is
+its caller's: PATCH re-raises a provider refusal or exhaustion (the run stops)
+and turns any other failure into an escalation to the full-chapter retry. Its
+`fatal` event therefore carries "fatal": false and says the call failed, not
+that the run stops.
+
 The synthesis is therefore no longer "an enhancement that can be skipped", which
 is what this docstring used to claim.
 """
@@ -191,17 +197,23 @@ def _trace_hook(project_dir: Path, job: str, extra: dict | None = None,
 
 
 def _log_fatal(project_dir: Path, chapter: str | None, job: str,
-               reason: str) -> None:
+               reason: str, arbitration: str | None = None) -> None:
     """Record a terminal consensus failure in the orchestration log.
 
     Tier 1, not tier 2: this is a pipeline event about the run, not the
     pipeline's reading of one model output. logger.log_event already swallows
     its own failures (`logger.py:326`), so it cannot break the path that is
     about to raise.
+
+    With `arbitration` set the failure is the CALLER's to judge, so the same
+    event also carries "fatal": false and the arbitration name; without it
+    the event is unchanged.
     """
+    extra = ({"fatal": False, "arbitration": arbitration}
+             if arbitration is not None else {})
     logger.log_event(project_dir, {
         "event": "fatal", "chapter": chapter, "where": "consensus",
-        "job": job, "reason": reason,
+        "job": job, "reason": reason, **extra,
     })
 
 
@@ -313,9 +325,16 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
             print(f"[FAIL] consensus: {job} candidate {i}/{n} "
                   f"({_model_label(blocks[i - 1])}) failed: "
                   f"{type(exc).__name__}: {exc}")
-        _log_fatal(project_dir, chapter, job,
-                   f"{len(failures)}/{n} candidates failed after their retries "
-                   f"- the run stops rather than merging a partial fan-out")
+        if arbitration is None:
+            _log_fatal(project_dir, chapter, job,
+                       f"{len(failures)}/{n} candidates failed after their retries "
+                       f"- the run stops rather than merging a partial fan-out")
+        else:
+            _log_fatal(project_dir, chapter, job,
+                       f"{len(failures)}/{n} candidates failed after their retries "
+                       f"- the {arbitration} call fails rather than merging a "
+                       f"partial fan-out; its caller decides whether the run stops",
+                       arbitration)
         # Raise the most actionable failure: a permanent provider refusal must
         # win over a resumable exhaustion, and exhaustion must win over a plain
         # content error. Otherwise failures[0] can mask the signal the caller
