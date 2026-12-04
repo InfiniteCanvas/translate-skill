@@ -225,33 +225,34 @@ def _index_runs(bucket: Path) -> list[dict]:
 
 def _stage_spans(tier1: list[dict], stem: str, run_id: str | None
                  ) -> list[dict]:
-    """Stage begin/end pairs for one chapter, keyed on (stage, attempt).
+    """Stage begin/end pairs for one chapter, keyed on (stage, attempt, round).
 
-    DELIBERATELY DIVERGES from logreport._stages, which keys on stage name
-    alone and so keeps only the LAST attempt's elapsed_s. A stacked bar must
-    account for every second the run spent, so a retried stage contributes one
-    segment per attempt. That is why this page and a chapter's report.md can
-    legitimately disagree on a retried stage -- the bar is the sum, the
-    report's table is the final attempt.
+    A stacked bar must account for every second the run spent, so a retried
+    stage contributes one segment per attempt, and a stage re-run inside one
+    attempt after a targeted patch (VALIDATE -> BALANCE -> FAITH again)
+    contributes one segment per round. logreport._stages keys the same way.
+    An event written before rounds existed carries no `round` and reads as
+    round 0, which is what every pass of that era was.
 
-    `ended` is DERIVED, not read: pipeline.py:1249-1252 emits
-    {event, chapter, stage, phase, attempt, elapsed_s} and the end timestamp is
-    the event's own `ts`, injected by logger.log_event. A begin with no end is a
-    crash inside the stage and is kept, marked, never dropped.
+    `ended` is DERIVED, not read: pipeline's stage_exit emits
+    {event, chapter, stage, phase, attempt, round, elapsed_s} and the end
+    timestamp is the event's own `ts`, injected by logger.log_event. A begin
+    with no end is a crash inside the stage and is kept, marked, never
+    dropped.
     """
-    order: list[tuple[str, Any]] = []
-    spans: dict[tuple[str, Any], dict] = {}
+    order: list[tuple[str, Any, Any]] = []
+    spans: dict[tuple[str, Any, Any], dict] = {}
     for row in tier1:
         if row.get("event") != "stage" or row.get("chapter") not in (
                 stem, f"{stem}.md"):
             continue
         if run_id is not None and row.get("run_id") != run_id:
             continue
-        key = (str(row.get("stage")), row.get("attempt"))
+        key = (str(row.get("stage")), row.get("attempt"), row.get("round", 0))
         if key not in spans:
             order.append(key)
-            spans[key] = {"stage": key[0], "attempt": key[1], "began": None,
-                          "elapsed_s": None, "ended": False}
+            spans[key] = {"stage": key[0], "attempt": key[1], "round": key[2],
+                          "began": None, "elapsed_s": None, "ended": False}
         if row.get("phase") == "begin":
             spans[key]["began"] = row.get("ts")
         else:
@@ -268,9 +269,34 @@ def _gates(tier1: list[dict], stem: str) -> list[dict]:
             continue
         reasons = row.get("reasons")
         out.append({"stage": row.get("stage"), "verdict": row.get("verdict"),
+                    "round": row.get("round", 0),
                     "reasons": [str(r) for r in reasons]
                     if isinstance(reasons, list) else []})
     return out
+
+
+_PATCH_EVENTS = {"patch_applied": "applied", "patch_resolved": "resolved",
+                 "patch_escalated": "escalated"}
+
+
+def _patches(tier1: list[dict], stem: str, run_id: str | None
+             ) -> dict[str, int]:
+    """{"applied": n, "resolved": n, "escalated": n}: the chapter's
+    targeted-patch events, scoped like _stage_spans to the run the chapter
+    reports on. `applied` counts patch calls spliced in; `resolved` and
+    `escalated` count full attempts whose patching ended in a FAITH pass or
+    in the full-chapter retry."""
+    counts = {"applied": 0, "resolved": 0, "escalated": 0}
+    for row in tier1:
+        key = _PATCH_EVENTS.get(str(row.get("event")))
+        if key is None:
+            continue
+        if row.get("chapter") not in (stem, f"{stem}.md"):
+            continue
+        if run_id is not None and row.get("run_id") != run_id:
+            continue
+        counts[key] += 1
+    return counts
 
 
 def _latest_run_file(bucket: Path, runs: list[dict]
@@ -363,6 +389,7 @@ def _parse_body(body: Any) -> tuple[Any, str]:
 
 _SHAPE_REGISTRY: tuple[tuple[frozenset[str], str], ...] = (
     (frozenset({"title", "lines"}), "lines"),
+    (frozenset({"lines"}), "patch"),
     (frozenset({"terms"}), "terms"),
     (frozenset({"decisions"}), "cleanup"),
     (frozenset({"verdict", "reasons"}), "verdict"),
@@ -717,6 +744,7 @@ def collect(project_dir: Path) -> dict:
             "stages": (latest or {}).get("stages"),
             "stage_spans": _stage_spans(tier1, stem, latest_id),
             "gates": _gates(tier1, stem),
+            "patches": _patches(tier1, stem, latest_id),
             "degraded": _degraded(tier1, stem),
             "run_file": (latest or {}).get("run_file", False),
             "in_manifest": number in manifest_numbers if number is not None
@@ -844,6 +872,8 @@ def collect(project_dir: Path) -> dict:
 
     elapsed = [c["elapsed_s"] for c in chapters
                if isinstance(c["elapsed_s"], (int, float))]
+    patches = {key: sum(c["patches"][key] for c in chapters)
+               for key in ("applied", "resolved", "escalated")}
     return {
         "meta": {**_meta(project_dir),
                  "generated_at": datetime.now(timezone.utc)
@@ -861,6 +891,7 @@ def collect(project_dir: Path) -> dict:
         "elapsed_total": sum(elapsed) if elapsed else None,
         "elapsed_max": max(elapsed) if elapsed else None,
         "outcomes": outcomes,
+        "patches": patches,
         "unclosed": unclosed,
         "chapterless_tokens": chapterless_tokens,
         "gaps": gaps + call_warnings,
@@ -1182,6 +1213,29 @@ def _model_table(data: dict) -> str:
             f'<tbody>{"".join(rows)}</tbody></table>')
 
 
+def _patch_summary(patches: Any) -> str:
+    """`Targeted patches: A applied, R resolved, E escalated (hit-rate X%)`,
+    or "" when no count is above zero. The hit-rate is resolved / (resolved
+    + escalated) -- the share of patched full attempts that passed FAITH
+    without a full retranslation -- rounded to a whole percent, and "n/a"
+    while no patched attempt has finished either way."""
+    if not isinstance(patches, dict):
+        return ""
+    counts = {}
+    for key in ("applied", "resolved", "escalated"):
+        value = patches.get(key)
+        counts[key] = value if isinstance(value, int) and not isinstance(
+            value, bool) else 0
+    if not any(v > 0 for v in counts.values()):
+        return ""
+    finished = counts["resolved"] + counts["escalated"]
+    rate = (f"{counts['resolved'] / finished * 100:.0f}%" if finished > 0
+            else "n/a")
+    return (f"Targeted patches: {counts['applied']} applied, "
+            f"{counts['resolved']} resolved, {counts['escalated']} escalated "
+            f"(hit-rate {rate})")
+
+
 def _health(data: dict) -> str:
     outcomes = data.get("outcomes") or {}
     unclosed = data.get("unclosed") or []
@@ -1212,6 +1266,10 @@ def _health(data: dict) -> str:
             f'Unclosed runs ({len(unclosed)}) &mdash; these invocations died '
             'mid-flight</h4>'
             f'<ul class="kv">{rows}</ul>')
+    patch_line = _patch_summary(data.get("patches"))
+    if patch_line:
+        parts.append('<p class="sec-note" style="margin:0 0 1rem">'
+                     f'{_esc(patch_line)}</p>')
     if outcomes:
         rows = "".join(
             f'<tr><td>{_esc(k)}</td>'

@@ -276,6 +276,45 @@ skipped or failed can be regenerated deliberately:
 The command rebuilds the selected entries from `translated/`, anchors each on
 the nearest earlier stored recap, and exits 1 if any chapter failed.
 
+Each chapter goes TRANSLATE → VALIDATE → BALANCE → FAITH → PATCH →
+GLOSSARY_EXPAND → TN_GENERATE → TN_DEDUP → ASSEMBLE. When the faithfulness
+reviewer rejects a chapter, it names the lines at fault (`Line N: ...`, with
+a severity per line). If the critical and major ones are a handful of real
+lines -- at most `patch_max_lines` and `patch_max_fraction` of the chapter,
+no chapter-wide `Line 0` problem, no line-alignment defect, no glossary
+over-binding found or left unruled-out -- only those lines are
+re-translated, with a few read-only non-empty lines of context on each side
+and the glossary, background and speech guidance for them. Every applied
+patch is re-verified: the whole patched chapter goes back through VALIDATE,
+BALANCE and FAITH:
+
+    [CHAPTER_0042] [init] PATCH (attempt 1): patch 1/2, lines 12, 37
+    [CHAPTER_0042] [ok] patch 1/2 applied to 2 line(s) - re-verifying
+
+Any other rejection -- and a patch that fails, a patched chapter that fails
+VALIDATE or whose review errors, or one that is rejected again and cannot be
+patched further -- falls back to the full retranslation the chapter always
+had, announced as `[warn] patch escalated (<reason>) - full
+retranslation`. The rejection's reasons stay in the feedback until the
+patched chapter's review returns a verdict, so a patch that never got judged
+leaves them for the full retry. A project `faithfulness.md` customized before
+line anchors (no `"issues": [` output example in it) keeps working with plain reasons and is
+simply never patched.
+
+A patch costs a `translator` call over just those lines plus one more
+review; per full attempt there are at most `patch_max_attempts` patches and
+`1 + patch_max_attempts` reviews, and per chapter at most `(max_attempts +
+1) × (1 + patch_max_attempts)` reviews (12 with the defaults, the `+ 1`
+being the one glossary fix-retry a chapter can earn) and `(max_attempts + 1)
+× patch_max_attempts` patches (8). Every rejection may also run the glossary
+investigation (`verify` calls; skipped with `--no-verify`, and only when its
+free pre-filter fires), and every BALANCE pass before a review may run one
+glossary cleanup call when drift signals exist and `glossary_auto_cleanup`
+is on, so both scale with the review count. With a multi-model array each of
+these is several candidate calls plus one merge. The numbered lines also
+make each review prompt somewhat larger (roughly 9 tokens even for a blank
+line).
+
 ## Human review
 
 - Read `translated/CHAPTER_NNNN.md` (one paragraph per line).
@@ -979,6 +1018,20 @@ to exit`; details land in
   FAITH prompts as `[Reference Chapters]` (source body, plus the translated
   body whenever one exists) so the model sees the prose at the chapter seam
   and what comes next; neighbors are reference only and never translated.
+- Targeted patching: `patch_max_fraction` (default 0.15) -- the largest
+  share of a chapter's non-empty source lines a faithfulness rejection may
+  be patched on; `patch_max_lines` (default 8) -- the most lines one patch
+  may re-translate; `patch_context_window` (default 3) -- read-only context
+  on each side of a patched line, counted in non-empty lines (blank lines in
+  between are shown too, at most 3× that many lines per side);
+  `patch_max_attempts` (default 2) --
+  patches per full translation attempt. Any of `patch_max_fraction`,
+  `patch_max_lines` or `patch_max_attempts` at 0 turns patching off (a
+  chapter resumed at a pending patch then escalates it as `disabled` and
+  takes the full retry). The keys
+  and the patch prompts (`translation_patch.md`, `consensus_patch.md`)
+  reach an existing project through the overlay layers on its next run;
+  nothing in the project needs rewriting.
 - `retry` (object) -- the per-call transport ladder:
   `max_attempts` (default 4), `backoff_seconds` (default `[5, 30, 120]`),
   `max_wait_seconds` (default 300), `jitter` (default 0.25), and
@@ -1032,12 +1085,25 @@ to exactly one tier, and the tiers never mix.
 
 **Tier 1 — orchestration** (`logs/run-<run_id>.jsonl`): what happened in this
 run. `run_start`, `chapter_start`, `stage` (each stage with
-`phase: begin|end` and `elapsed_s`), `gate` (the verdict plus its *complete*
-reason list), `degraded`, `attempt`, `attempt_failed`, `balance_advisory`,
-`glossary_cleanup`, and one `llm_call` metadata summary per model call
-(`model`, `usage`, `finish_reason`, `elapsed_s`, `error`). Tier 1 never
-carries a prompt or a response, so the timeline can't grow a body by
-accident.
+`phase: begin|end`, `attempt`, `round` and `elapsed_s`), `gate` (the verdict
+plus its *complete* reason list, and its `round`), `degraded`, `attempt`,
+`attempt_failed`, `balance_advisory`, `glossary_cleanup`, `patch_applied`
+(`chapter`, `attempt`, `patch`, `target_lines`, `fraction`),
+`patch_resolved` (`chapter`, `attempt`, `patches` -- FAITH passed a patched
+draft; no console line), `patch_escalated` (`chapter`, `attempt`, `reason`
+-- `malformed`, `index_mismatch`, `empty_line`, `unchanged`, `error`,
+`faith_error`, `untargetable`, `whipsaw`, `disabled`, `exhausted` or
+`validate` -- plus a `detail` when there is one; exactly one per full
+attempt that entered PATCH and did not pass), `fatal` (a patch call's
+failed fan-out logs it with `"fatal": false` and `"arbitration": "patch"`:
+only a provider refusal or exhaustion stops the run, anything else
+escalates the patch as `error`), and one `llm_call`
+metadata summary per model call (`model`, `usage`, `finish_reason`,
+`elapsed_s`, `error`; a patch call's also carries `"arbitration":
+"patch"`). `round` is 0 on an attempt's first pass and k after its k-th
+patch, so the re-run VALIDATE/BALANCE/FAITH of a patched chapter each get
+their own span. Tier 1 never carries a prompt or a response, so the
+timeline can't grow a body by accident.
 
 **Tier 2 — model IO, per chapter**
 (`logs/chapters/CHAPTER_NNNN/run-<run_id>.jsonl`): what the models were given
@@ -1050,10 +1116,12 @@ A multi-model job's fan-out logs one request/response pair per candidate (meta
 `{"job": <job>, "candidate": i, "candidates": n}`, i 1-based) plus the
 consensus call (meta `{"job": "consensus", "consensus_for": <job>}`), so a job
 with N models in its array makes N + 1 calls per task where the single-model
-pipeline makes one. Tier 2 also carries the pipeline's own reading of
-individual model outputs: `chunk` (per-part bounds and outcome), `result` (the
-verdict it accepted, the terms it proposed, the notes it kept) and `feedback`
-(the complete accumulated reason history).
+pipeline makes one. A targeted patch is a `translator` task like any other,
+and every log line it writes adds `"arbitration": "patch"` to that meta. Tier 2
+also carries the pipeline's own reading of individual model outputs: `chunk`
+(per-part bounds and outcome), `result` (the verdict it accepted -- a
+rejection's with its line-anchored `issues` -- the terms it proposed, the
+notes it kept) and `feedback` (the complete accumulated reason history).
 
 A tier-2 event with **no** chapter — `profile`, the `review` passes — lands in
 the project bucket `logs/project/`.
@@ -1063,7 +1131,8 @@ every bucket of one run shares it and the tiers join.
 
 Each bucket also has an **append-only `index.jsonl`** (never pruned): an
 `open` line with no matching `close` marks the invocation that died. And each
-chapter gets a **`report.md`** — header, stage timeline, gate verdicts, call
+chapter gets a **`report.md`** — header, stage timeline (one row per stage,
+attempt and patch round), gate verdicts, call
 table — written metadata-only at `chapter_end` and regenerable with
 `translate logs <chapter> --report [--io]`.
 
@@ -1071,7 +1140,10 @@ The project as a whole gets **`logs/report.html`**, refreshed automatically at
 the end of every run and rebuildable with `translate logs --html`: one
 self-contained page assembling every retained log — a per-chapter ledger of
 stage durations tinted by outcome, token spend per job and per model, gate
-verdicts, the unclosed-run crash signal, the epub build history, and a **call
+verdicts, the unclosed-run crash signal, a `Targeted patches: A applied, R
+resolved, E escalated (hit-rate X%)` line whenever the run patched anything
+(X = resolved ÷ (resolved + escalated), `n/a` while both are 0), the epub
+build history, and a **call
 ledger** covering every model call of every chapter's latest run. Clicking a
 call expands its prompt and its parsed response (a source-vs-translation
 side-by-side for translation, tables for glossary terms and notes, a badge for

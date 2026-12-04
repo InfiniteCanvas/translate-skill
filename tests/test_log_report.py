@@ -362,6 +362,42 @@ def case_9_run_files() -> None:
         _ = os
 
 
+def case_10_stage_rows_per_round() -> None:
+    def stage(name, phase, second, attempt, round_, elapsed=None):
+        row = {"ts": f"2026-01-01T00:01:{second:02d}.000+00:00", "run_id": RID,
+               "event": "stage", "chapter": "CHAPTER_0001.md", "stage": name,
+               "phase": phase, "attempt": attempt, "round": round_}
+        if elapsed is not None:
+            row["elapsed_s"] = elapsed
+        return row
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        tier1 = seed(root)
+        with tier1.open("a", encoding="utf-8", newline="\n") as fh:
+            for row in (stage("VALIDATE", "begin", 0, 1, 0),
+                        stage("VALIDATE", "end", 2, 1, 0, 2.0),
+                        stage("VALIDATE", "begin", 3, 1, 1),
+                        stage("VALIDATE", "end", 6, 1, 1, 3.0),
+                        stage("VALIDATE", "begin", 7, 2, 0),
+                        stage("VALIDATE", "end", 11, 2, 0, 4.0),
+                        stage("FAITH", "begin", 12, 2, 1)):
+                fh.write(json.dumps(row) + "\n")
+        logreport.write_full_report(root, "CHAPTER_0001")
+        text = report_of(root)
+        rows = [line for line in text.splitlines() if line.startswith("| VALIDATE |")]
+        check("10a rounds: the stage table has a round column",
+              "| stage | attempt | round | elapsed_s | began |" in text, "")
+        check("10b rounds: each (attempt, round) pass of a stage is its own row",
+              [r.split(" | ")[1:4] for r in rows]
+              == [["1", "0", "2.0"], ["1", "1", "3.0"], ["2", "0", "4.0"]], f"{rows}")
+        check("10c rounds: an event written before rounds existed reads as round 0",
+              "| TRAN\\|SLATE | 1 | 0 | 4.0 |" in text, "")
+        check("10d rounds: a pass that never ended is still marked as such",
+              any(line.startswith("| FAITH | 2 | 1 | - |")
+                  and "did not end" in line for line in text.splitlines()), "")
+
+
 def main() -> int:
     if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -375,6 +411,7 @@ def main() -> int:
     case_7_stem_and_file()
     case_8_stale_runs()
     case_9_run_files()
+    case_10_stage_rows_per_round()
 
     print(f"\n{PASSED} passed, {len(FAILED)} failed")
     if FAILED:

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>novel-translator — how a chapter gets through the pipeline</title>
-<meta name="description" content="The staged, resumable translation pipeline in novel-translator: eight stages, two gates, an attempt loop, and the cross-chapter stores that keep a whole novel consistent.">
+<meta name="description" content="The staged, resumable translation pipeline in novel-translator: nine stages, two gates, an attempt loop with a targeted patch loop inside it, and the cross-chapter stores that keep a whole novel consistent.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Darker+Grotesque:wght@500;700;900&family=Instrument+Sans:ital,wght@0,400..700;1,400&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
@@ -141,7 +141,7 @@ section.band{padding:clamp(3rem,6.5vw,5rem) 0; border-top:1px solid var(--ink)}
 
 /* ---------- SIGNATURE 2: the stage rail ---------- */
 .rail{margin-top:1.6rem; overflow-x:auto; padding-bottom:.5rem}
-.rail-track{display:grid; grid-template-columns:repeat(8,minmax(120px,1fr)); gap:.55rem; min-width:820px}
+.rail-track{display:grid; grid-template-columns:repeat(9,minmax(120px,1fr)); gap:.55rem; min-width:920px}
 .node{
   position:relative; border:1.5px solid var(--ink); background:var(--paper-lift);
   padding:.75rem .7rem .7rem; min-height:116px; display:flex; flex-direction:column; gap:.35rem;
@@ -166,9 +166,9 @@ section.band{padding:clamp(3rem,6.5vw,5rem) 0; border-top:1px solid var(--ink)}
 }
 
 /* the loop-back: gates return to TRANSLATE, never forward.
-   The run stops at the last gate -- nothing after FAITH can fail. */
-.rail-return{position:relative; margin-top:2.3rem; padding:1.15rem 0 0 1.9rem; min-width:820px}
-.rail-return::before{content:""; position:absolute; left:0; top:0; width:50%; height:1.5px; background:var(--fail)}
+   The run stops at the last gate -- nothing after FAITH and its PATCH loop can fail. */
+.rail-return{position:relative; margin-top:2.3rem; padding:1.15rem 0 0 1.9rem; min-width:920px}
+.rail-return::before{content:""; position:absolute; left:0; top:0; width:45%; height:1.5px; background:var(--fail)}
 .rail-return::after{content:""; position:absolute; left:0; top:-2.3rem; width:1.5px; height:2.3rem; background:var(--fail)}
 .rr-tip{
   position:absolute; left:-.44rem; top:-3.2rem; width:0; height:0;
@@ -289,7 +289,7 @@ footer a{color:var(--ink-2)}
 
   <header class="masthead">
     <span class="wordmark">novel-translator</span>
-    <span class="meta">scripts/lib/pipeline.py &middot; eight stages, two gates</span>
+    <span class="meta">scripts/lib/pipeline.py &middot; nine stages, two gates</span>
   </header>
 
   <!-- ================= HERO ================= -->
@@ -297,7 +297,7 @@ footer a{color:var(--ink-2)}
     <p class="eyebrow">How a chapter gets translated</p>
     <h1>Every line keeps <em>its number</em> from source to ebook.</h1>
     <p class="lede">
-      A chapter enters an eight-stage state machine. Two of those stages can stop it, and when
+      A chapter enters a nine-stage state machine. Two of those stages can stop it, and when
       one does, the model gets its own rejected text handed back and asked to fix it. Everything
       else &mdash; the glossary, the note history, the plot recap &mdash; accumulates across the
       whole book so chapter 200 is more consistent than chapter 1.
@@ -377,16 +377,19 @@ footer a{color:var(--ink-2)}
           <span class="n-idx">04</span><span class="n-name">Faith</span><span class="n-kind">gate</span>
         </div>
         <div class="node" data-kind="model">
-          <span class="n-idx">05</span><span class="n-name">Glossary expand</span><span class="n-kind">model</span>
+          <span class="n-idx">05</span><span class="n-name">Patch</span><span class="n-kind">model</span>
         </div>
         <div class="node" data-kind="model">
-          <span class="n-idx">06</span><span class="n-name">Notes generate</span><span class="n-kind">model</span>
+          <span class="n-idx">06</span><span class="n-name">Glossary expand</span><span class="n-kind">model</span>
+        </div>
+        <div class="node" data-kind="model">
+          <span class="n-idx">07</span><span class="n-name">Notes generate</span><span class="n-kind">model</span>
         </div>
         <div class="node" data-kind="code">
-          <span class="n-idx">07</span><span class="n-name">Notes dedup</span><span class="n-kind">code</span>
+          <span class="n-idx">08</span><span class="n-name">Notes dedup</span><span class="n-kind">code</span>
         </div>
         <div class="node" data-kind="code">
-          <span class="n-idx">08</span><span class="n-name">Assemble</span><span class="n-kind">write</span>
+          <span class="n-idx">09</span><span class="n-name">Assemble</span><span class="n-kind">write</span>
         </div>
       </div>
 
@@ -397,6 +400,13 @@ footer a{color:var(--ink-2)}
           <b>A gate says no.</b> Its reasons join the accumulated feedback, and TRANSLATE runs again
           from the top &mdash; carrying that feedback <i>and</i> the translation it just rejected, in the
           same numbered-line format, so the model repairs its own attempt instead of starting cold.
+        </p>
+        <p class="rr-label">
+          <span class="rr-go">05 returns to 02</span>
+          <b>Unless Faith's no is a few lines.</b> When the rejection pins its critical and major defects
+          to a handful of real lines, Patch re-translates only those lines and the whole chapter goes
+          back through Validate, Balance and Faith &mdash; no attempt spent. A patch that fails, or a
+          patched chapter that still cannot pass, takes the full return to 01.
         </p>
       </div>
     </div>
@@ -472,15 +482,35 @@ footer a{color:var(--ink-2)}
         <div class="s-idx">04</div>
         <div class="s-id"><h3>Faith</h3><span class="kind">gate</span></div>
         <div class="s-body">
-          <p>A reviewer model judges faithfulness line by line and answers with a verdict and its
-          reasons. It also receives the drift signals Balance kept, as term-consistency hints &mdash;
+          <p>A reviewer model judges faithfulness line by line, reading source and translation as
+          numbered lines, and answers with a verdict, its reasons, and line-anchored
+          <code>issues</code> &mdash; each defect pinned to its line number with a severity and a
+          category. It also receives the drift signals Balance kept, as term-consistency hints &mdash;
           and it, not the counter, makes the final call on which signals were real.</p>
-          <p>Failure reasons become the feedback the next attempt is handed.</p>
+          <p>Failure reasons become the feedback the next attempt is handed. The one exception is a
+          rejection Patch takes on: its reasons are held until the patched chapter is reviewed again,
+          and dropped only once that review returns a verdict.</p>
         </div>
       </article>
 
       <article class="stage-row" data-kind="model">
         <div class="s-idx">05</div>
+        <div class="s-id"><h3>Patch</h3><span class="kind">model call</span></div>
+        <div class="s-body">
+          <p>Runs only after a Faith rejection whose critical and major issues sit on a few real
+          lines &mdash; at most <code>patch_max_lines</code>, default 8, and
+          <code>patch_max_fraction</code>, default 0.15, of the chapter &mdash; with no chapter-wide
+          <code>Line 0</code> problem, no line-alignment defect, and no glossary over-binding behind
+          it. The translator re-translates just those lines, seeing a few read-only lines of context
+          on each side and the glossary, background and speech guidance for them.</p>
+          <p>The reply is spliced in and the whole chapter returns to Validate: every applied patch
+          is re-verified. Patches spend no attempt; up to <code>patch_max_attempts</code>, default 2,
+          per attempt. Anything it cannot fix escalates to the full return to Translate.</p>
+        </div>
+      </article>
+
+      <article class="stage-row" data-kind="model">
+        <div class="s-idx">06</div>
         <div class="s-id"><h3>Glossary expand</h3><span class="kind">model call</span></div>
         <div class="s-body">
           <p>Proposes new named entities, named actions, and titles bound to a name. A proposal has to
@@ -492,7 +522,7 @@ footer a{color:var(--ink-2)}
       </article>
 
       <article class="stage-row" data-kind="model">
-        <div class="s-idx">06</div>
+        <div class="s-idx">07</div>
         <div class="s-id"><h3>Notes generate</h3><span class="kind">model call</span></div>
         <div class="s-body">
           <p>Proposes translator's notes against line indices, aware of the glossary's deliberate
@@ -503,7 +533,7 @@ footer a{color:var(--ink-2)}
       </article>
 
       <article class="stage-row" data-kind="code">
-        <div class="s-idx">07</div>
+        <div class="s-idx">08</div>
         <div class="s-id"><h3>Notes dedup</h3><span class="kind">pure code</span></div>
         <div class="s-body">
           <p>A note survives only if its term hasn't been annotated within the last
@@ -515,7 +545,7 @@ footer a{color:var(--ink-2)}
       </article>
 
       <article class="stage-row" data-kind="code">
-        <div class="s-idx">08</div>
+        <div class="s-idx">09</div>
         <div class="s-id"><h3>Assemble</h3><span class="kind">write</span></div>
         <div class="s-body">
           <p>Writes <code>translated/CHAPTER_NNNN.md</code> as clean markdown &mdash; no footnote
@@ -592,8 +622,8 @@ footer a{color:var(--ink-2)}
       <h2>Any call can fan out</h2>
     </div>
     <p class="sec-sub">
-      Every model call the pipeline makes &mdash; the translation, the faithfulness verdict, glossary
-      expansion, the notes &mdash; goes through that job's provider array in <code>config.json</code>.
+      Every model call the pipeline makes &mdash; the translation, the faithfulness verdict, a line patch,
+      glossary expansion, the notes &mdash; goes through that job's provider array in <code>config.json</code>.
       One block is one call. More than one block fans out, and an arbitrator merges.
     </p>
 

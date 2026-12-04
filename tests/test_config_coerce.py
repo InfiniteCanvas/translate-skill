@@ -136,6 +136,42 @@ def case_4_cfg_bool_divergence() -> None:
           and pipeline._cfg_value({"k": True}, "k") is True)
 
 
+def case_5_patch_keys() -> None:
+    shipped = {"patch_max_fraction": 0.15, "patch_max_lines": 8,
+               "patch_context_window": 3, "patch_max_attempts": 2}
+    check("5a patch keys: DEFAULTS ships the four keys at their documented values",
+          {k: config.DEFAULTS.get(k) for k in shipped} == shipped,
+          f"{ {k: config.DEFAULTS.get(k) for k in shipped} }")
+    check("5b patch keys: the fraction is a float, the counts are ints",
+          isinstance(config.DEFAULTS["patch_max_fraction"], float)
+          and all(type(config.DEFAULTS[k]) is int
+                  for k in ("patch_max_lines", "patch_context_window",
+                            "patch_max_attempts")), "")
+    for key, value in shipped.items():
+        check(f"5c _cfg_value: {key} falls back to DEFAULTS",
+              pipeline._cfg_value({}, key) == value,
+              f"{pipeline._cfg_value({}, key)!r}")
+    check("5d _cfg_value: a numeric-string fraction parses as a float",
+          pipeline._cfg_value({"patch_max_fraction": "0.25"},
+                              "patch_max_fraction") == 0.25)
+    check("5e _cfg_value: a numeric-string count parses as an int",
+          pipeline._cfg_value({"patch_max_attempts": "0"},
+                              "patch_max_attempts") == 0
+          and isinstance(pipeline._cfg_value({"patch_max_attempts": "0"},
+                                             "patch_max_attempts"), int))
+    for key in shipped:
+        exc = raising(pipeline._cfg_value, {key: "lots"}, key)
+        check(f"5f _cfg_value: garbage {key} -> PipelineError",
+              isinstance(exc, pipeline.PipelineError)
+              and str(exc) == f"config key '{key}' must be a number (got 'lots')",
+              f"exc={exc!r}")
+        exc = raising(pipeline._cfg_value, {key: None}, key)
+        check(f"5g _cfg_value: null {key} -> PipelineError",
+              isinstance(exc, pipeline.PipelineError)
+              and str(exc) == f"config key '{key}' must be a number (got None)",
+              f"exc={exc!r}")
+
+
 def main() -> int:
     if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -144,6 +180,7 @@ def main() -> int:
     case_2_get_number_rejects()
     case_3_cfg_value()
     case_4_cfg_bool_divergence()
+    case_5_patch_keys()
 
     print(f"\n{PASSED} passed, {len(FAILED)} failed")
     if FAILED:

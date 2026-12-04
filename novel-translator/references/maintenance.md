@@ -53,7 +53,11 @@ actually carried a body in a `<details>` block.
 **`--html`** writes `logs/report.html`, the project-wide dashboard: every
 retained log in one self-contained page — a per-chapter ledger of stage
 durations tinted by outcome, token spend per job and per model, gate verdicts,
-the unclosed-run crash signal, the epub build history, and a **call ledger**
+the unclosed-run crash signal, the targeted-patch tally (`Targeted patches: A
+applied, R resolved, E escalated (hit-rate X%)`, X = resolved ÷ (resolved +
+escalated) as a whole percent or `n/a` while both are 0, shown only when a
+count is above zero), the
+epub build history, and a **call ledger**
 listing every model call of every chapter's latest run. The same write also
 emits **`logs/report.json`**, the `collect()` output behind the page: the
 diffable data contract, so two runs can be compared without opening either
@@ -486,7 +490,10 @@ What the retry loop then does with a confirmation is policy, not report:
 - **`retire`** — the entry is deleted on the spot (`[glossary] retired
   over-bound term ...`, a `glossary_overbind_fix` trace event, recorded under
   `retired` so expansion can never re-add it), and the retry translates
-  against the corrected glossary. Gated by `glossary_overbind_autofix`
+  against the corrected glossary. The running chapter reloads its glossary
+  from disk right after the retirement: `glossary.retire` rewrote
+  `glossary.json`, and an in-memory copy that outlived it would let a later
+  GLOSSARY_EXPAND save resurrect the retired terms. Gated by `glossary_overbind_autofix`
   (default on). When the retirement lands on the attempt `max_attempts` is
   about to enforce, ONE fix-retry is granted past the cap
   (`[init] glossary auto-fix landed on the final attempt ...`), so the
@@ -495,17 +502,80 @@ What the retry loop then does with a confirmation is policy, not report:
 - **`keep`** — `[warn] ... needs a human decision` and nothing else: the
   entry stands, the loop gives up at the cap as before.
 - **A compliance oscillation ("term whipsaw")** — independent of the
-  investigation and free to detect: every FAITH failure records the terms
-  the attempt declined (`term_declines` trace event, kept in chapter state).
+  investigation and free to detect: every full attempt's first FAITH
+  failure records the terms the attempt declined (`term_declines` trace
+  event, kept in chapter state); a patch round's rejection records nothing.
   A term declined, then complied-with under a failing review, then declined
   again means two authorities disagree about the referent and no attempt can
   win. The chapter stops immediately — `[FAIL] glossary pin contested:
   '<term>' -> '<pinned>' ...` — as needs-review, with the adjudication
   diagnosis in the feedback. A whipsaw term that the same rejection just
   retired is exempt (its constraint is gone; the fix-retry owns the outcome).
+  The stop also cancels any fix-retry grant the same rejection set: a stale
+  grant left in the chapter state would hand a resumed chapter a free
+  attempt at its first cap check.
 
 Skip the model investigation with `--no-verify` on `translate` / `retry`
 (the whipsaw stop needs no model call and stays active).
+
+### Patch before a full retry
+
+Only once all of the above has run does the loop consider a **targeted
+patch** — the order is deliberate, and nothing above changes because of it.
+The reviewer anchors each defect to a line (`Line N: ...`, plus an `issues`
+entry with a severity), and when the critical and major ones sit on a few
+real lines the PATCH stage re-translates just those lines against a few
+read-only non-empty lines of context on each side and the glossary,
+background and speech guidance for them, splices them in, and re-verifies
+every applied patch by sending the whole chapter back through VALIDATE →
+BALANCE → FAITH:
+
+```
+[CHAPTER_0042] [init] PATCH (attempt 1): patch 1/2, lines 12, 37
+[CHAPTER_0042] [ok] patch 1/2 applied to 2 line(s) - re-verifying
+```
+
+How it meets the glossary policy above:
+
+- **Any confirmed over-binding disqualifies patching**, whatever was done
+  about it — retired by the auto-fix, kept for a human, or reported with
+  `glossary_overbind_autofix` off. The defect came from the glossary, so
+  patching the same lines against the same (or a just-corrected) glossary is
+  unsafe; the chapter takes the full retry, and a `retire` keeps its
+  fix-retry grant exactly as before. An investigation that considered the
+  chapter but hit errors disqualifies it too: over-binding was not ruled
+  out.
+- **The whipsaw stop wins outright**: it returns the chapter as
+  needs-review before the patch decision is ever reached (a patched draft
+  stopped this way logs `patch_escalated` with reason `whipsaw`).
+- **A patch round's rejection records no `term_declines` entry.** The
+  entry is written once per full attempt, on its first FAITH failure, so
+  the whipsaw history is exactly the one a run without patching would build
+  and a patch flipping a term between declined and complied can never
+  manufacture the decline/comply/decline sawtooth on its own — only full
+  attempts can.
+
+Patches spend no attempt: `patch_max_attempts` (default 2) bounds them per
+full attempt, and the budget resets only when the attempt fails. A rejection
+the selector cannot target (a `Line 0` problem, an `alignment` issue, an
+unknown severity or category, a reason citing no line, too many lines for
+`patch_max_lines` / `patch_max_fraction`, budget spent), a patch reply that
+is malformed (a line break inside a line included), mis-indexed, empty or
+unchanged, an error inside the stage, and a patched draft that fails
+VALIDATE, whose review errors, or that is rejected again and cannot be
+patched all fall back to the full retranslation the chapter always had.
+Every such fallback once a chapter reached PATCH is announced as `[warn]
+patch escalated (<reason>) - full retranslation` (the defensive `whipsaw`
+reason ends `- chapter stops for review` instead) with exactly one
+`patch_escalated` trace event per full attempt; a patched draft that passes
+logs `patch_resolved` instead, and a chapter that never reached PATCH
+prints no patch line and logs no `patch_*` event. The reasons a patch
+addressed leave the feedback only once the patched draft's review returns a
+verdict, so a later full retry is not told to repair what is already
+repaired — but a patched draft that fails VALIDATE or whose review errors
+hands the original reasons to the full retry. The selection rules, the
+state it saves and the call bound are in `file-formats.md` § Draft
+artifacts; `status --why` reads the same feedback either way.
 
 ## Speech and emphasis fidelity
 

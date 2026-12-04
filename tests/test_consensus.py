@@ -635,6 +635,49 @@ def case_k_retry_stdout() -> None:
               f"events={[e.get('event') for e in events]}")
 
 
+def case_l_arbitration_failure_is_the_callers() -> None:
+    def fatal_events(proj: Path) -> list[dict]:
+        return [{k: v for k, v in e.items() if k not in ("ts", "run_id")}
+                for e in read_log_events(proj) if e.get("event") == "fatal"]
+
+    for arbitration in (None, "patch"):
+        reset_globals()
+        with tempfile.TemporaryDirectory() as td:
+            proj = make_project(Path(td), "proj")
+            cfg = two_block_cfg(block("c-merge", temperature=0.2))
+            fake = FakeChat(fail_models=("m2",))
+            extra = {} if arbitration is None else {"arbitration": arbitration}
+            exc: Exception | None = None
+            with patched_chat(fake), contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    consensus.chat(proj, cfg, "translator", TASK_PROMPT, **extra)
+                except Exception as caught:
+                    exc = caught
+            events = fatal_events(proj)
+            check(f"l1 arbitration={arbitration}: a failed candidate still raises",
+                  isinstance(exc, client.LLMError) and not fake.consensus(),
+                  f"exc={exc!r}")
+            if arbitration is None:
+                check("l2 default: the fatal event is unchanged and says the run stops",
+                      events == [{"event": "fatal", "chapter": None,
+                                  "where": "consensus", "job": "translator",
+                                  "reason": "1/2 candidates failed after their "
+                                            "retries - the run stops rather than "
+                                            "merging a partial fan-out"}],
+                      f"{events}")
+            else:
+                check("l3 arbitration: the event says the call failed and the caller "
+                      "decides, with fatal false",
+                      events == [{"event": "fatal", "chapter": None,
+                                  "where": "consensus", "job": "translator",
+                                  "reason": "1/2 candidates failed after their "
+                                            "retries - the patch call fails rather "
+                                            "than merging a partial fan-out; its "
+                                            "caller decides whether the run stops",
+                                  "fatal": False, "arbitration": "patch"}]
+                      and "the run stops rather" not in str(events), f"{events}")
+
+
 def main() -> int:
     if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -651,6 +694,7 @@ def main() -> int:
     case_j_per_job_arbitrator()
     case_local_template_wins()
     case_k_retry_stdout()
+    case_l_arbitration_failure_is_the_callers()
 
     print(f"\n{PASSED} passed, {len(FAILED)} failed")
     if FAILED:

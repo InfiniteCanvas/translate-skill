@@ -109,12 +109,6 @@ def seed_config(root: Path, **extra: object) -> None:
 
 def seed_tier1(root: Path, stem: str = "CHAPTER_0001", *,
                retry_stage: bool = False) -> Path:
-    """A project WITH the orchestration tier -- the normal case.
-
-    retry_stage adds a second TRANSLATE attempt so case 6 can prove the bar
-    sums every attempt rather than collapsing to the last one the way
-    report.md's table does.
-    """
     logs = root / "logs"
     bucket = logs / "chapters" / stem
     seed_config(root)
@@ -467,11 +461,6 @@ def case_5_degrades_honestly() -> None:
 
 
 def case_6_retry_spans_sum() -> None:
-    """A retried stage must contribute every second to the bar.
-
-    report.md collapses a stage by name and shows only the final attempt; the
-    bar must not, or the ledger would account for less time than the run spent.
-    """
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         seed_tier1(root, retry_stage=True)
@@ -1582,6 +1571,115 @@ def case_29_missing_dashboard_assets() -> None:
               f"{after}")
 
 
+def case_30_patch_counts_and_round_spans() -> None:
+    def stage(stem, name, phase, second, round_=None, elapsed=None, attempt=1):
+        row = {"ts": f"2026-01-01T00:02:{second:02d}.000+00:00", "run_id": RID,
+               "event": "stage", "chapter": f"{stem}.md", "stage": name,
+               "phase": phase, "attempt": attempt}
+        if round_ is not None:
+            row["round"] = round_
+        if elapsed is not None:
+            row["elapsed_s"] = elapsed
+        return row
+
+    def patch_event(stem, event, second, run_id=RID, **extra):
+        return {"ts": f"2026-01-01T00:03:{second:02d}.000+00:00", "run_id": run_id,
+                "event": event, "chapter": f"{stem}.md", "attempt": 1, **extra}
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        seed_tier1(root)
+        seed_tier1(root, "CHAPTER_0002")
+        one = "CHAPTER_0001"
+        write_lines(root / "logs" / f"run-{RID}.jsonl", [
+            stage(one, "VALIDATE", "begin", 0, 0),
+            stage(one, "VALIDATE", "end", 10, 0, 10.0),
+            stage(one, "PATCH", "begin", 11, 0),
+            stage(one, "PATCH", "end", 14, 0, 3.0),
+            stage(one, "VALIDATE", "begin", 15, 1),
+            stage(one, "VALIDATE", "end", 20, 1, 5.0),
+            {"ts": "2026-01-01T00:02:21.000+00:00", "run_id": RID, "event": "gate",
+             "chapter": f"{one}.md", "stage": "FAITH", "verdict": "fail",
+             "reasons": ["Line 5: x"], "round": 1},
+            patch_event(one, "patch_applied", 1, patch=1, target_lines=[5],
+                        fraction=0.05),
+            patch_event(one, "patch_applied", 2, patch=2, target_lines=[5],
+                        fraction=0.05),
+            patch_event(one, "patch_escalated", 3, reason="exhausted"),
+            patch_event("CHAPTER_0002", "patch_applied", 4, patch=1,
+                        target_lines=[9], fraction=0.05),
+            patch_event("CHAPTER_0002", "patch_resolved", 6, patches=1),
+        ])
+        write_lines(root / "logs" / f"run-{RID2}.jsonl", [
+            patch_event(one, "patch_applied", 5, run_id=RID2, patch=1,
+                        target_lines=[7], fraction=0.05),
+            patch_event(one, "patch_resolved", 7, run_id=RID2, patches=1)])
+        data = json_of(root)
+        chapters = {c["stem"]: c for c in data["chapters"]}
+        check("30a patches: per-chapter applied/resolved/escalated counts, scoped "
+              "to the chapter's run",
+              chapters[one]["patches"] == {"applied": 2, "resolved": 0, "escalated": 1}
+              and chapters["CHAPTER_0002"]["patches"]
+              == {"applied": 1, "resolved": 1, "escalated": 0},
+              f"{chapters[one]['patches']} {chapters['CHAPTER_0002']['patches']}")
+        check("30b patches: the run totals sum the chapters",
+              data["patches"] == {"applied": 3, "resolved": 1, "escalated": 1},
+              f"{data['patches']}")
+        text = logdashboard.render(data)
+        check("30c patches: the Health line's hit-rate is resolved / (resolved + "
+              "escalated)",
+              "Targeted patches: 3 applied, 1 resolved, 1 escalated (hit-rate 50%)"
+              in text, "")
+        validate = [s for s in chapters[one]["stage_spans"]
+                    if s["stage"] == "VALIDATE"]
+        check("30d spans: two VALIDATE passes in one attempt are two spans",
+              [(s["attempt"], s["round"], s["elapsed_s"]) for s in validate]
+              == [(1, 0, 10.0), (1, 1, 5.0)], f"{validate}")
+        check("30e spans: their durations sum instead of overwriting",
+              sum(s["elapsed_s"] for s in validate) == 15.0, "")
+        legacy = [s for s in chapters[one]["stage_spans"] if s["stage"] == "TRANSLATE"]
+        check("30f spans: an event without a round reads as round 0",
+              legacy and all(s["round"] == 0 for s in legacy), f"{legacy}")
+        check("30g gates: a gate carries its round, a legacy one reads as 0",
+              [g["round"] for g in chapters[one]["gates"]] == [0, 1],
+              f"{chapters[one]['gates']}")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        seed_tier1(root)
+        data = json_of(root)
+        text = logdashboard.render(data)
+        zero = {"applied": 0, "resolved": 0, "escalated": 0}
+        check("30h patches: a run with no patch events reports zeros and no line",
+              data["patches"] == zero and data["chapters"][0]["patches"] == zero
+              and "Targeted patches" not in text, f"{data['patches']}")
+        write_lines(root / "logs" / f"run-{RID}.jsonl", [
+            {"ts": "2026-01-01T00:03:00.000+00:00", "run_id": RID,
+             "event": "patch_escalated", "chapter": "CHAPTER_0001.md",
+             "attempt": 1, "reason": "malformed"}])
+        text = html_of(root)
+        check("30i patches: an escalation-only run shows a 0% hit-rate",
+              "Targeted patches: 0 applied, 0 resolved, 1 escalated (hit-rate 0%)"
+              in text, "")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        seed_tier1(root)
+        write_lines(root / "logs" / f"run-{RID}.jsonl", [
+            {"ts": "2026-01-01T00:03:00.000+00:00", "run_id": RID,
+             "event": "patch_applied", "chapter": "CHAPTER_0001.md", "attempt": 1,
+             "patch": 1, "target_lines": [5], "fraction": 0.05}])
+        text = html_of(root)
+        check("30j patches: applied with no finished attempt has no hit-rate yet",
+              "Targeted patches: 1 applied, 0 resolved, 0 escalated (hit-rate n/a)"
+              in text, "")
+        check("30k patches: a patch_resolved event alone counts as resolved",
+              logdashboard._patches([{"event": "patch_resolved",
+                                      "chapter": "CHAPTER_0001.md", "run_id": RID}],
+                                    "CHAPTER_0001", RID)
+              == {"applied": 0, "resolved": 1, "escalated": 0}, "")
+
+
 def main() -> int:
     if sys.stdout.encoding and sys.stdout.encoding.lower() not in (
             "utf-8", "utf8"):
@@ -1604,7 +1702,8 @@ def main() -> int:
                  case_26_ledger_shows_the_provider,
                  case_27_report_json_is_the_data_contract,
                  case_28_styles_and_script_are_real_files,
-                 case_29_missing_dashboard_assets):
+                 case_29_missing_dashboard_assets,
+                 case_30_patch_counts_and_round_spans):
         case()
     print(f"\n{PASSED} passed, {len(FAILED)} failed")
     return 1 if FAILED else 0

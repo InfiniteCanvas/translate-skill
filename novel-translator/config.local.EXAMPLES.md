@@ -377,6 +377,33 @@ where one is authored, otherwise `providers.consensus` (the table's
 `glm-5.3`). Both fan-outs run in parallel across blocks, so wall-clock stays at the
 slowest model rather than the sum, but credit/token spend is multiplied.
 
+A **targeted patch** (the PATCH stage, after a FAITH rejection anchored to a
+few lines) is a `translator` call, so it fans out exactly like TRANSLATE —
+2 candidates plus 1 synthesis on `consensus_translator` (or the global
+`consensus`) — but merges through the `consensus_patch.md` arbitration prompt,
+and its prompt carries the flagged lines, their context windows and the
+glossary, background and speech guidance for them, so each call is a
+fraction of a TRANSLATE call's input tokens (its `max_tokens` is the same
+`translate_max_output_tokens` wire cap TRANSLATE sends). Every applied patch
+is re-verified by one more FAITH review on `reviewer`, unless the patched
+draft fails VALIDATE first. The bound: per full attempt at most
+`patch_max_attempts` (default 2) patches and `1 + patch_max_attempts`
+reviews; per chapter at most `(max_attempts + 1) × (1 + patch_max_attempts)`
+reviews (12 with the defaults, the `+ 1` being the one glossary fix-retry
+grant) and `(max_attempts + 1) × patch_max_attempts` patches (8). Two more
+call kinds scale with the review count: every FAITH rejection may run the
+glossary investigation on `verify` (skipped with `--no-verify`, and only
+when its free pre-filter fires), and every BALANCE pass before a review may
+run one cleanup judgment on `glossary` when drift signals exist and
+`glossary_auto_cleanup` is on. With fan-out each of these — patch, review,
+investigation, cleanup — is one call per candidate plus 1 synthesis. A patched
+rejection costs no more calls than a full retry (PATCH + FAITH instead of
+TRANSLATE + FAITH, and a long chapter's TRANSLATE is one call per part) at a
+much smaller translator prompt; the worst case raises the review count,
+which lands on the flagship `reviewer`. The numbered `{"i", "t"}` review
+arrays also make each FAITH prompt somewhat larger (roughly 9 tokens even
+for a blank line).
+
 Keep `consensus` on the flagship if translator quality is the priority: it is
 the synthesizer for *every* fan-out job, so demoting it to save credits would
 degrade the translator too. **As of v015 you no longer have to choose** —
