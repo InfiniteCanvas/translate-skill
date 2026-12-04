@@ -2,11 +2,11 @@
 
 - **Date:** 2026-12-04 (amended after the P1 static audit, same day)
 - **Ledger:** `AUDIT-2026-12-04-targeted-patching.md`
-- **Migration required:** **Yes**, `v021`. The maintainer's ruling for this change is
-  that a template or config change ships a migration. It also follows from AGENTS.md,
-  because the edited and added templates must be recorded in
-  `assets/templates/.history.json`, and AGENTS.md makes any edit to that file
-  migration-grade. Phase 2 (`characters.json`) moves to the next free number.
+- **Migration required:** **No.** The new `DEFAULTS` keys and the template edits resolve
+  through the overlay chain, so they reach every project on its next run. The
+  `.history.json` hash appends ship without a migration. That follows recent
+  precedent (e143fa7, 7444d41, df8043b, 545ddd5, ec345f8) rather than the letter of
+  AGENTS.md's `.history.json` clause; the maintainer ruled on it after P1.
 
 ---
 
@@ -57,7 +57,7 @@
 
 | # | Decision | Source |
 |---|---|---|
-| D1 | Ship migration `v021`; append the template hashes to `.history.json` | maintainer, finding F9 |
+| D1 | No migration. Append the template hashes to `.history.json`; the overlay chain carries the keys and templates. (First ruled "ship `v021`", then reversed by the maintainer during D1.) | maintainer, finding F9 |
 | D2 | PATCH is a real stage in `STAGES` with its own arbitration template `consensus_patch.md` | maintainer, F2/F4/F11 |
 | D3 | FAITH sees 1-based numbered lines and cites them; the output format carries `issues` | maintainer, F1 |
 | D4 | The patch budget is per full TRANSLATE attempt (reset at each new attempt); the bound is stated as in §0.4 | maintainer, F3 option B |
@@ -360,16 +360,8 @@ a job.
 
 ---
 
-## 5. Migration `v021`
-- `VERSION = 21`. `DESCRIPTION` names targeted patching.
-- Report-only for config: it lists the four new DEFAULTS keys and their values,
-  which resolve through the overlay chain. It does not materialize config (v013/v015
-  precedent).
-- `sync_templates()` for `faithfulness.md`, `consensus_reviewer.md`,
-  `consensus_patch.md` and `translation_patch.md`.
-- `[ok]` report lines in the style of v019.
-- Idempotent.
-- Update `file-formats.md` § Migrations.
+## 5. Migration
+None (see D1). `scripts/migrations/` and `tests/test_migrate.py` stay unchanged.
 
 ## 6. Docs (same change, per AGENTS.md)
 - `references/file-formats.md`:
@@ -378,8 +370,7 @@ a job.
   - placeholder table rows for the two new templates;
   - the state.json line (`patch_attempts`, `patch`, PATCH stage);
   - tier-1 event catalogue;
-  - `report.json` keys;
-  - § Migrations v021.
+  - `report.json` keys.
 - `SKILL.md` and `README.md`:
   - stage flow including PATCH;
   - retry behaviour;
@@ -427,8 +418,8 @@ pre-existing.
     - the FAITH prompt contains `"i": 37` for line 37.
 - Update `test_pipeline_log_events.py`: a clean run's `stages_run` is `STAGES`
   without `PATCH`. That reflects the new truth and keeps the assertion's strength.
-- Also update `test_log_dashboard.py` (patch counts, round-keyed spans),
-  `test_migrate.py` (v021), and `test_config_coerce.py` (the new keys).
+- Also update `test_log_dashboard.py` (patch counts, round-keyed spans) and
+  `test_config_coerce.py` (the new keys).
 - Comment check: zero prose `#` comment tokens on the `+` lines of the branch diff
   under `novel-translator/scripts/` and `tests/`, plus none left in `pipeline.py`.
   The allowed constructs are the shebang, the PEP 723 block and `# type: ignore[...]`.

@@ -377,6 +377,22 @@ where one is authored, otherwise `providers.consensus` (the table's
 `glm-5.3`). Both fan-outs run in parallel across blocks, so wall-clock stays at the
 slowest model rather than the sum, but credit/token spend is multiplied.
 
+A **targeted patch** (the PATCH stage, after a FAITH rejection anchored to a
+few lines) is a `translator` call, so it fans out exactly like TRANSLATE —
+2 candidates plus 1 synthesis on `consensus_translator` (or the global
+`consensus`) — but merges through the `consensus_patch.md` arbitration prompt,
+and its prompt carries only the flagged lines and their context windows, so
+each call is a fraction of a TRANSLATE call's tokens. Every patch is followed
+by one more FAITH review on `reviewer`. The bound: per full attempt at most
+`patch_max_attempts` (default 2) patches and `1 + patch_max_attempts` reviews;
+per chapter at most `(max_attempts + 1) × (1 + patch_max_attempts)` reviews
+(12 with the defaults, the `+ 1` being the one glossary fix-retry grant) and
+`(max_attempts + 1) × patch_max_attempts` patches (8). A patched rejection
+costs no more calls than a full retry (PATCH + FAITH instead of TRANSLATE +
+FAITH, and a long chapter's TRANSLATE is one call per part) at a much smaller
+translator prompt; the worst case raises
+the review count, which lands on the flagship `reviewer`.
+
 Keep `consensus` on the flagship if translator quality is the priority: it is
 the synthesizer for *every* fan-out job, so demoting it to save credits would
 degrade the translator too. **As of v015 you no longer have to choose** —

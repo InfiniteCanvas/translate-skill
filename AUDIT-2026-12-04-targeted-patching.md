@@ -20,7 +20,7 @@ findings, so nothing needed independent confirmation.
 | F6 | high | A confirmed-but-unretired over-bind could still be patched | Accepted: any `contaminated_terms` disqualifies, §4.1.2 |
 | F7 | high | An empty target set or an unchanged patch gave FAITH a free re-roll | Accepted: empty-line anchors disqualify, `unchanged` escalates, §4.1/§4.4 |
 | F8 | high | "Unchanged for non-applicable chapters" was unmet and untested | Accepted: the global FAITH change is declared, decidable §0.2, one test per reason |
-| F9 | high | `.history.json` appends are migration-grade | Accepted (maintainer D1): `v021`, §5 |
+| F9 | high | `.history.json` appends are migration-grade | Hashes appended. Migration first ruled in (`v021`), then **reversed by the maintainer during D1**: the overlay chain carries keys and templates, so the change follows the recent no-migration precedent over AGENTS.md's letter. `v021.py` was deleted before the gate ran. |
 | F10 | medium | Patch-call exceptions were unhandled | Accepted: `try`, re-raise `PipelineError`, otherwise escalate with `error` |
 | F11 | medium | PATCH's stage identity was undefined | Accepted: real stage, `[init] PATCH` line, `round` field |
 | F12 | medium | Dashboard hit-rate had no implementation path | Accepted: collect/render/report.json spec, §4.7 |

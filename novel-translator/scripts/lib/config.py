@@ -64,6 +64,10 @@ DEFAULTS: dict = {
     # burn the quota and deliver nothing. The floor is 3 refusals, so a
     # short chapter is never stopped by one legitimate firing. 0 = off.
     "refusal_rate_bound": 0.05,
+    "patch_max_fraction": 0.15,
+    "patch_max_lines": 8,
+    "patch_context_window": 3,
+    "patch_max_attempts": 2,
     # Per-call transport retry policy (client.py's ladder). Structured as a
     # nested object so a project or the local overlay can tune one knob
     # without restating the rest; see retry_policy() for the resolved shape

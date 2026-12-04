@@ -348,7 +348,31 @@ sorted by frequency):
    term-consistency flags: it fails on genuine terminology drift but not on
    legitimate counting false positives (nested compounds,
    inflections/hyphenations, generic words). FAILURE reasons become
-   feedback.
+   feedback. The reviewer sees source and translation as 1-based
+   `{"i", "t"}` arrays and anchors every defect: each reason starts
+   `Line N:` (`Line 0:` for a chapter-wide problem) and has a matching
+   `issues` entry (`line`, `severity` critical/major/minor, `category`,
+   `reason`).
+   **PATCH** — a rejection whose critical/major issues sit on a few real,
+   non-empty lines (at most `patch_max_lines`, default 8, and at most
+   `patch_max_fraction`, default 0.15, of the chapter's non-empty lines;
+   every reason citing a line that has an issue; no `Line 0`; no over-bound
+   glossary term confirmed by the same rejection) is not retranslated
+   whole. The `translator` provider re-translates just those lines from
+   `templates/translation_patch.md`, seeing `patch_context_window`
+   (default 3) read-only lines on each side; the reply is spliced into the
+   draft and the whole chapter is re-verified through VALIDATE → BALANCE →
+   FAITH. Console:
+   `[CHAPTER_NNNN] [init] PATCH (attempt N): patch k/K, lines a, b, c`,
+   then `[CHAPTER_NNNN] [ok] patch k/K applied to N line(s) -
+   re-verifying`. Up to `patch_max_attempts` (default 2) patches per full
+   attempt; a patch that comes back malformed, mis-indexed, empty or
+   unchanged, errors, or leaves a draft that fails again with nothing left
+   to patch prints `[CHAPTER_NNNN] [warn] patch escalated (<reason>) -
+   full retranslation` and takes the ordinary full retry. Any rejection
+   the selector cannot target safely takes that retry directly, exactly as
+   before. Setting any of the three limits to 0 turns patching off; the
+   rules are in `references/file-formats.md` § Draft artifacts.
 5. **GLOSSARY_EXPAND** — the model proposes new terms of TWO kinds: named
    entities or named actions (personal names and their aliases, places,
    orgs, named artifacts, technique & skill names, named realms/states,
@@ -433,12 +457,17 @@ sorted by frequency):
    stays `in-progress`. On gate failure the chapter retried
    up to `max_attempts` (default 3) with all accumulated feedback and the
    rejected translation injected into each retry; then it becomes
-   `needs-review`.
+   `needs-review`. A FAITH rejection is patched first when it can be
+   (stage 4); patches spend no attempt, their budget resets with each full
+   retry, and the reasons a successful patch fixed are dropped from the
+   feedback.
 
 **Multi-model consensus**: every provider call the pipeline makes —
-TRANSLATE, FAITH, GLOSSARY_EXPAND, the glossary merge/cleanup judgments,
+TRANSLATE, FAITH, PATCH, GLOSSARY_EXPAND, the glossary merge/cleanup judgments,
 TN_GENERATE, and the recap below — goes through the job's provider array
-in `config.json`. A single-block job makes exactly one call; a job with
+in `config.json` (PATCH is a `translator` call, merged through
+`consensus_patch.md` instead of `consensus_translator.md` because its
+candidates are line patches with no title). A single-block job makes exactly one call; a job with
 two or more blocks fans the prompt out to all its models in parallel and
 ONE arbitrator call merges the labeled candidates into the
 final response under the task's own JSON schema, so gates and validators
@@ -909,7 +938,9 @@ background build too. Builds produce no git commits — `export/`,
   go through the same stage 2 and print `[warn] [CHAPTER_NNNN] glossary
   over-binding: forcing '<term>' as '<pinned>' mistranslates this chapter; fix
   the glossary entry, not the translation`. Skip it with `--no-verify` on
-  `translate` / `retry`.
+  `translate` / `retry`. A rejection with any confirmed over-binding is never
+  patched — patching against the glossary that caused the defect is unsafe —
+  so it takes the full retry.
 - **Reading the trace logs**: every run writes two tiers under `logs/` —
   an orchestration timeline (`logs/run-<run_id>.jsonl`: run and chapter
   lifecycle, stage transitions, gate verdicts, degradations, one `llm_call`
@@ -933,9 +964,19 @@ background build too. Builds produce no git commits — `export/`,
   `--source-lang` at init. The pipeline itself is language-agnostic.
 - **Cost/cadence**: a clean chapter costs exactly **5 provider calls** —
   TRANSLATE (one per part on a longer chapter), FAITH, GLOSSARY_EXPAND,
-  TN_GENERATE, and the rolling story recap; a rejected attempt adds 2 more
-  (TRANSLATE + FAITH), so a chapter that passes on its second try is 7. A
-  cleanup-judgment call is added only when balance flags drift signals, and a
+  TN_GENERATE, and the rolling story recap; every FAITH rejection adds 2
+  more — PATCH + FAITH when the rejection is patched (a PATCH prompt carries
+  only the flagged lines and their context windows, so it is far smaller than
+  a TRANSLATE prompt), TRANSLATE + FAITH when it takes the full retry — so a
+  chapter that passes on its second review is 7 either way (a patch that
+  escalates adds its PATCH call on top of the full retry). The bound: per
+  full attempt at most `patch_max_attempts` PATCH calls and
+  `1 + patch_max_attempts` FAITH reviews; per chapter at most
+  `(max_attempts + 1) × (1 + patch_max_attempts)` FAITH reviews, the `+ 1`
+  being the one glossary fix-retry grant — 12 with the defaults (9 without
+  the grant), plus at most 8 PATCH calls (6). A
+  cleanup-judgment call is added only when balance flags drift signals (a
+  patched draft re-runs BALANCE, so it can add one), and a
   merge call only when expansion re-proposes an existing entry with a different
   rendering.
   Fan-out multiplies each of those by a factor: a job whose provider array

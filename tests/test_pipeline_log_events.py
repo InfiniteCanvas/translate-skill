@@ -196,20 +196,21 @@ def case_1_lifecycle() -> None:
               and isinstance(end.get("calls"), int)
               and isinstance(end.get("tokens"), dict)
               and isinstance(end.get("elapsed_s"), (int, float)), f"{end}")
+        clean_run = [s for s in pipeline.STAGES if s != "PATCH"]
         check("1g lifecycle: chapter_end records every stage it ran",
-              end.get("stages_run") == list(pipeline.STAGES), f"{end}")
+              end.get("stages_run") == clean_run, f"{end}")
 
         stages = [e for e in timeline(root) if e.get("event") == "stage"]
         begins = [e["stage"] for e in stages if e["phase"] == "begin"]
         ends_by = [e["stage"] for e in stages if e["phase"] == "end"]
         check("1h lifecycle: every stage has a begin and an end",
-              begins == ends_by == list(pipeline.STAGES),
+              begins == ends_by == clean_run,
               f"begins={begins}")
         check("1i lifecycle: each stage end carries an elapsed_s",
               all(isinstance(e.get("elapsed_s"), (int, float))
                   for e in stages if e["phase"] == "end"), "")
         check("1j lifecycle: the stages are interleaved begin/end in order",
-              [e["phase"] for e in stages] == ["begin", "end"] * len(pipeline.STAGES),
+              [e["phase"] for e in stages] == ["begin", "end"] * len(clean_run),
               f"{[e['phase'] for e in stages]}")
 
         rows = index_rows(root, "CHAPTER_0001")
@@ -218,7 +219,7 @@ def case_1_lifecycle() -> None:
         check("1l lifecycle: the close line carries the outcome and counts",
               rows[1].get("outcome") == "translated"
               and isinstance(rows[1].get("calls"), int)
-              and rows[1].get("stages") == len(pipeline.STAGES)
+              and rows[1].get("stages") == len(clean_run)
               and rows[0].get("file") == "CHAPTER_0001.md", f"{rows[1]}")
 
 

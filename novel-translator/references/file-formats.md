@@ -340,7 +340,11 @@ stamp; `init` copies no defaults and no overlay values into it.
   "review_report_path": "review-report.md", // advisory review report filename, relative to the project dir (written by `review glossary` / `review notes`, read back by `review fix`)
   "expected_chapters": null,    // how many chapters the source says the book has, when the project carries no table of contents of its own (zh-toc.json); null = nobody has said, and no shortfall is measured
   "completeness_outlier_ratio": 0.3, // a chapter whose source is shorter than this fraction of the book's median paragraph count is reported as suspiciously short
-  "refusal_rate_bound": 0.05,   // the speech check's refusal tier stops the run when it fires on more than this fraction of a chapter's paragraphs (a check that fires on everything is misfiring); at least 4 refusals in one chapter always stop it, so a short chapter is never stopped by one legitimate firing; 0 = off
+  "refusal_rate_bound": 0.05,   // the speech check's refusal tier stops the run when it fires on more than this fraction of a chapter's paragraphs (a check that fires on everything is misfiring); a chapter needs at least 4 refusals before it can stop the run, whatever its rate, so a short chapter is never stopped by one legitimate firing; 0 = off
+  "patch_max_fraction": 0.15,   // targeted patching: the largest share of the chapter's NON-EMPTY source lines a FAITH rejection may be patched on instead of retranslated (§ Draft artifacts, PATCH); 0 = patching off
+  "patch_max_lines": 8,         // absolute cap on the lines one patch may target, so a long chapter cannot patch dozens of lines; 0 = patching off
+  "patch_context_window": 3,    // read-only context lines shown on each side of every patched line (touching windows merge); 0 = the target lines alone
+  "patch_max_attempts": 2,      // PATCH calls allowed per full TRANSLATE attempt (the budget resets when the attempt fails); 0 = patching off
   "version": 16                  // project version (see Migrations) — written by `init` (fresh projects are born current) and `migrate` (stamped after each successfully applied step) ONLY, never merged from DEFAULTS — the raw on-disk value is the source of truth; a config.json without the key is version 0
 }
 ```
@@ -804,6 +808,12 @@ free-form reason text. The `--fix`
   rendering from the entry's `alt_translations` by default — a stale alt
   would keep the balance check counting the old rendering as valid,
   masking drift; `--keep-alt` leaves alt_translations untouched.
+- GLOSSARY_EXPAND writes only what it changed — its additions, merges and
+  retirements, carried onto a freshly loaded copy — so an edit made to
+  glossary.json while a chapter is in flight is not reverted by the stage's
+  save. The save runs even when a provider failure aborts the stage: a
+  re-run re-proposes (merges are idempotent), but the terms already applied
+  must not vanish with the chapter's in-memory glossary.
 
 ## review-report.md
 
@@ -1712,15 +1722,49 @@ Every event belongs to **exactly one** tier, and the tiers never mix.
 
 **Tier 1 — orchestration** (`logs/run-<run_id>.jsonl`). What happened in this
 run: `run_start`, `chapter_start`, `stage` (`TRANSLATE`, `VALIDATE`, … each
-with `phase: begin|end` and `elapsed_s`), `gate` (the verdict plus its
-**complete** reason list), `degraded`, `fatal`, `attempt`, `attempt_failed`,
-`balance_advisory`, `glossary_cleanup`, and one `llm_call` metadata summary
+with `phase: begin|end`, `attempt`, `round` and `elapsed_s`), `gate` (the
+verdict plus its **complete** reason list, and its `round`), `degraded`,
+`fatal`, `attempt`, `attempt_failed`, `balance_advisory`, `glossary_cleanup`,
+`patch_applied`, `patch_escalated`, and one `llm_call` metadata summary
 per model call. **Tier 1 never carries a prompt or a response** — `llm_call`
 holds `model`, `usage`, `finish_reason`, `elapsed_s` and `error` only.
 `usage` is always the OpenAI shape (`prompt_tokens` / `completion_tokens` /
 `total_tokens`) regardless of protocol — the anthropic backend normalizes
 `input_tokens`/`output_tokens` (raw anthropic extras such as cache tokens
 pass through) — because the token counters read those keys.
+
+`round` counts the passes inside one full attempt: `0` for the attempt's
+first pass, `k` after its `k`-th applied patch, so the second VALIDATE of an
+attempt that was patched is its own span instead of overwriting the first
+(an event written before rounds existed has no `round` and reads as `0`). The
+two targeted-patch events (§ Draft artifacts, PATCH) are:
+
+| event | fields | when |
+|---|---|---|
+| `patch_applied` | `chapter`, `attempt` (1-based full attempt), `patch` (k of this attempt), `target_lines` (the 1-based lines re-translated), `fraction` (targets ÷ non-empty source lines, 4 decimals) | a PATCH reply passed validation and was spliced into the draft |
+| `patch_escalated` | `chapter`, `attempt`, `reason`, and `detail` when the PATCH stage has one | the chapter falls back to a full retranslation after patching was attempted |
+
+`reason` is one of `malformed` (the reply did not parse, or was not
+`{"lines": [{"i", "t"}]}`), `index_mismatch` (the returned `i` set is not
+exactly the target set, duplicates included), `empty_line` (an empty `t`
+for a non-empty source line), `unchanged` (no target line differs from the
+rejected text), `error` (any other exception inside the stage — a
+`PipelineError`, provider failures included, is never caught and stops the
+run as usual), `validate` (a patched draft failed VALIDATE) and `exhausted`
+(a patched draft was rejected again and could not be patched further — the
+budget is spent or the new rejection is not patchable). The last two are
+emitted only by an attempt that applied at least one patch; a chapter that
+never patched emits no `patch_*` event at all.
+
+Patch calls are ordinary `translator` calls: their `llm_call` (tier 1) and
+`llm_request`/`llm_retry`/`llm_response` (tier 2) lines carry one more
+field, `"arbitration": "patch"`, on every candidate and on the consensus
+call, which is how the logs tell a patch from a TRANSLATE part. (The
+dashboard's call ledger does not copy the field; it tells them apart by the
+parsed response shape — `{"lines"}` alone is `patch`, `{"title", "lines"}`
+is `lines`.) The
+faithfulness `result` event (tier 2) carries the verdict's `issues` on a
+rejection.
 
 **Tier 2 — model IO, per chapter**
 (`logs/chapters/<stem>/run-<run_id>.jsonl`). What the models were given and
@@ -1840,10 +1884,18 @@ wrong total is the worst thing a diagnostic can do:
   the `CHAPTER_NNNN` naming;
 - a run with no body file, which falls back to the newest file on disk.
 
-Stage spans are keyed on `(stage, attempt)` and **summed across attempts**,
-which deliberately differs from `report.md`'s stage table — that one keys on
-stage name and so shows only the final attempt. The bar must account for every
-second the run spent.
+Stage spans are keyed on `(stage, attempt, round)` and **summed across
+attempts and rounds**: the bar must account for every second the run spent,
+so a retried stage contributes one segment per attempt and a stage re-run
+after a targeted patch one segment per round. `report.md`'s stage table keys
+the same way — one row per `(stage, attempt, round)`, columns
+`| stage | attempt | round | elapsed_s | began |` — so the two no longer
+disagree on a retried stage.
+
+The page's health panel adds one line when the run patched at all —
+`Targeted patches: A applied, E escalated (hit-rate X%)`, the hit-rate being
+applied ÷ (applied + escalated) to a whole percent — and omits it when both
+counts are zero.
 
 The page makes **no network requests**: no CDN, no webfont, no absolute URL, no
 `fetch`/`XMLHttpRequest`/`<iframe>`/`<link>`. Bodies are **always** embedded and
@@ -1880,13 +1932,14 @@ Top level, exactly these keys:
 | key | type | what it holds |
 |---|---|---|
 | `meta` | object | project title/config plus `generated_at` and `project_dir` |
-| `chapters` | array | one object per chapter bucket, exactly these keys: `attempts`, `call_source`, `calls`, `calls_detail`, `closed`, `degraded`, `elapsed_s`, `epub`, `gates`, `in_manifest`, `number`, `outcome`, `run_file`, `runs`, `stage_spans`, `stages`, `stem`, `tokens` |
+| `chapters` | array | one object per chapter bucket, exactly these keys: `attempts`, `call_source`, `calls`, `calls_detail`, `closed`, `degraded`, `elapsed_s`, `epub`, `gates`, `in_manifest`, `number`, `outcome`, `patches`, `run_file`, `runs`, `stage_spans`, `stages`, `stem`, `tokens`. `stage_spans` entries are `{stage, attempt, round, began, elapsed_s, ended}`; `gates` entries are `{stage, verdict, round, reasons}`; `patches` is `{applied, escalated}`, counted from the `patch_applied` / `patch_escalated` events of the run the chapter reports on |
 | `runs` | array | project-bucket runs with no chapter of their own |
 | `tokens_by_job`, `tokens_by_model`, `calls_by_job` | object | the roll-ups the page's bars and roster read |
 | `total_calls`, `total_tokens`, `bodies_available`, `chapterless_tokens` | integer | page totals, each with its source named below |
 | `token_source`, `call_source` | string | which tier the totals came from — never silently changed |
 | `elapsed_total`, `elapsed_max` | number \| null | wall-clock, `null` when nothing was measured |
 | `outcomes` | object | outcome → chapter count |
+| `patches` | object | `{applied, escalated}` summed over every chapter's `patches` — the health panel's `Targeted patches` line |
 | `unclosed` | array | `"<stem> / <run_id>"` for every open with no close |
 | `gaps` | array | every absence the page declares rather than rendering as zero |
 | `calls` | array | the call ledger: one record per model call, each with `call_id`, `run_id`, `chapter`, `job`, `model`, `url`, `candidate`, `candidates`, `consensus_for`, `ts`, `elapsed_s`, `finish_reason`, `error`, `prompt_tok`, `completion_tok`, `reasoning_tok`, `params`, `prompt`, `body`, `parsed`, `shape`, `paired`, `source_lines`. The provider's `usage` object is **not** carried through — the collector reads it and splits it into `prompt_tok`, `completion_tok` and `reasoning_tok` (`null` when the provider reports no reasoning detail), so every token total on the page is an int it can sum |
@@ -2022,6 +2075,11 @@ translator was never told the structure it has to reproduce, and neither
 is worth a whole book's quota. The chapter's state is saved, so the run
 resumes where it stopped.
 
+The floor is absolute: a chapter with 3 refusals or fewer never stops the
+run, whatever the rate says. A short chapter would otherwise trip a rate
+bound on a single legitimate firing — and one legitimate firing is what
+the calibration measured across a whole book.
+
 ## `findings.jsonl` (the speech check's report-tier findings)
 
 The speech check compares the source's speech structure with the
@@ -2046,6 +2104,10 @@ translated:
 | `tier` | `refuse` or `report`. Only `C1` is ever `refuse`, and a refused chapter never reaches this file |
 | `what` | the check in words |
 | `source` / `translation` | the two texts, truncated to 120 characters |
+
+The record is written at ASSEMBLE, just before the chapter's state file is
+deleted, so the findings that could not be established with certainty are
+kept against the chapter and outlive the state that produced them.
 
 A chapter translated again **replaces** its own entries: a finding that no
 longer fires is gone, which is what the operator's list has to show. The
@@ -2210,17 +2272,101 @@ For `CHAPTER_0001.md` the pipeline creates:
 | File | Contents |
 |---|---|
 | `CHAPTER_0001.md` | human-readable current translation draft (frontmatter + lines) |
-| `CHAPTER_0001.lines.json` | `{"title": "...", "lines": [...]}` — written per attempt as a debug artifact; nothing reads it back |
-| `CHAPTER_0001.state.json` | pipeline state: `{"stage", "attempt", "title", "lines", "chunks": [[...], ...] or null, "feedback": [...], "notes": [...], "rejected": [...], "term_declines": [[...], ...], "glossary_fixed": [...], "updated_at", "pipeline"}` — `pipeline` is the state-schema version; `title`/`lines` hold the draft translation (crash-resume past TRANSLATE); `chunks` holds per-part TRANSLATE progress (below); `term_declines` is the per-FAITH-failure history of declined pinned terms the whipsaw detector reads; `glossary_fixed` lists the sources already auto-retired so a resumed chapter cannot retire twice |
+| `CHAPTER_0001.lines.json` | `{"title": "...", "lines": [...]}` — written per attempt, and again after each applied patch, as a debug artifact; nothing reads it back |
+| `CHAPTER_0001.state.json` | pipeline state: `{"stage", "attempt", "title", "lines", "chunks": [[...], ...] or null, "feedback": [...], "notes": [...], "rejected": [...], "term_declines": [[...], ...], "glossary_fixed": [...], "patch_attempts": 0, "patch": {"targets": [...], "issues": [...], "feedback_mark": 0} (only while a patch is pending), "updated_at", "pipeline"}` — `pipeline` is the state-schema version; `title`/`lines` hold the draft translation (crash-resume past TRANSLATE); `chunks` holds per-part TRANSLATE progress (below); `term_declines` is the history of declined pinned terms the whipsaw detector reads, one entry per FAITH-failed full attempt; `glossary_fixed` lists the sources already auto-retired so a resumed chapter cannot retire twice; `patch_attempts` counts the patches applied in the current full attempt; `patch` is the pending PATCH job (below) |
 
-`stage` is one of `TRANSLATE, VALIDATE, BALANCE, FAITH, GLOSSARY_EXPAND,
-TN_GENERATE, TN_DEDUP, ASSEMBLE`. `feedback` accumulates everything the gates
+`stage` is one of `TRANSLATE, VALIDATE, BALANCE, FAITH, PATCH,
+GLOSSARY_EXPAND, TN_GENERATE, TN_DEDUP, ASSEMBLE`. `feedback` accumulates everything the gates
 rejected (faithfulness reasons, including genuine term drift flagged by
-balance signals) and is re-injected into every retry prompt. `rejected` holds
+balance signals) and is re-injected into every retry prompt — except the
+reasons a successful patch addressed, which are dropped with it (below). `rejected` holds
 the translated lines of the most recent gate-rejected attempt (null until a
 gate first fails) and is re-injected into every retry prompt alongside the
 feedback, numbered with the source's 1-based line numbers (line positions can
 diverge when the rejection itself was a line-count mismatch).
+
+**Targeted patching (the PATCH stage).** PATCH sits between FAITH and
+GLOSSARY_EXPAND and runs only after a FAITH **rejection** whose defects are
+confined to a few identifiable lines; a FAITH that failed by exception never
+patches. FAITH sees the source and the translation as 1-based `{"i", "t"}`
+arrays and returns line-anchored `issues` beside its `reasons` (§ Model
+response schemas). A rejection is patchable only when every one of these
+holds — otherwise it takes the full-chapter retry exactly as before:
+
+- patching is on (`patch_max_fraction`, `patch_max_lines` and
+  `patch_max_attempts` all above 0) and this full attempt has applied fewer
+  than `patch_max_attempts` patches;
+- the same rejection's glossary investigation (`maintenance.md` § FAITH
+  rejections) confirmed no over-bound term at all, whatever was done about
+  it — retired, kept, or auto-fix off: patching against the glossary that
+  caused the defect is unsafe;
+- the verdict has at least one `critical` or `major` issue, and every such
+  issue is anchored to a real, non-empty source line — an integer `line`
+  (a boolean is not one) in `1..N`; `line: 0` is reserved for chapter-wide
+  problems and always means a full retry;
+- every non-empty reason cites at least one line (`Line N`, `Lines N, M`,
+  `Lines N-M`, ranges expanded) and every cited line is at least 1 and has
+  an issue of any severity — a reason that cites no line, a backwards range
+  or a range longer than the chapter is systemic;
+- the targets — the distinct `critical`/`major` lines — number at most
+  `patch_max_lines`, are at most `patch_max_fraction` of the chapter's
+  non-empty source lines, and their estimated output (TRANSLATE's per-line
+  estimator plus 256) fits the translator's pack cap.
+
+A verdict with no `issues` key — a project's own `faithfulness.md` written
+before them — has no targets and is never patched. The patch decision is the
+LAST thing a rejection does: the term declines are recorded, the glossary
+investigation, the over-binding auto-fix and the whipsaw stop all run first
+and unchanged, and only a rejection that survives them is considered. A
+patchable one saves `patch` (the targets, the issues anchored to them, and
+`feedback_mark` — the length of `feedback` before this rejection's reasons
+were added) with `stage: "PATCH"`; neither `attempt` nor the attempt counter
+moves.
+
+The stage prints `[CHAPTER_NNNN] [init] PATCH (attempt N): patch k/K, lines
+a, b, c` (K = `patch_max_attempts`), fills `translation_patch.md` with the
+target lines and their read-only context windows (`patch_context_window`
+lines each side, touching windows merged), and calls the `translator` job
+under the `PATCH_SCHEMA` with `max_tokens` twice the targets' estimated
+output, never below 8192 and never above the pack cap. A fanned-out
+translator merges the candidates through `consensus_patch.md` instead of
+`consensus_translator.md` (§ Prompt templates). A reply that passes
+validation is spliced in and committed in ONE state save — the lines
+replaced, `patch_attempts` raised to k, `feedback` truncated back to
+`feedback_mark` (the reasons the patch addressed are dropped, so a later
+retry is not told to fix what is already fixed), `patch` removed, `stage`
+set to `VALIDATE` — then `<stem>.md` and `<stem>.lines.json` are rewritten,
+`patch_applied` is logged and `[CHAPTER_NNNN] [ok] patch k/K applied to N
+line(s) - re-verifying` printed. The patched chapter is re-verified whole
+through VALIDATE → BALANCE → FAITH; a FAITH rejection there may patch again
+while budget remains. A reply that fails validation, or any exception other than a
+`PipelineError` (which stops the run as usual), prints `[CHAPTER_NNNN] [warn] patch escalated (<reason>) - full
+retranslation`, logs `patch_escalated` (§ Two-tier trace logs) and takes the
+ordinary failure tail; a patched draft that later fails VALIDATE, or is
+rejected again with nothing left to patch, prints and logs the same with
+reason `validate` / `exhausted`. The failure tail is the ONLY place
+`patch_attempts` resets to 0 and `patch` is cleared, so the budget is per
+full TRANSLATE attempt.
+
+A rejection inside a patch round (`patch_attempts` > 0) **replaces** the
+current attempt's last `term_declines` entry instead of appending one: the
+whipsaw history stays one entry per full attempt, so a patch can never
+manufacture the decline/comply/decline sawtooth on its own.
+
+Crash safety: a crash during the PATCH call resumes at PATCH against the
+unpatched draft; a crash after the splice save resumes at VALIDATE against
+the patched draft, with `attempt` unchanged. A state saved at PATCH without a
+valid job (no targets, a target that is not a positive integer, no
+`issues` list, or no non-negative integer `feedback_mark`) resumes at FAITH, so an unverified draft can never fall
+through to GLOSSARY_EXPAND. The state-schema version did not change: an old
+state file never holds `PATCH`.
+
+**The bound.** Per full TRANSLATE attempt: at most `patch_max_attempts` PATCH
+calls and `1 + patch_max_attempts` FAITH reviews. Per chapter: at most
+`(max_attempts + 1) × (1 + patch_max_attempts)` FAITH reviews, the `+ 1`
+being the one glossary fix-retry grant a chapter can earn — 12 with the
+defaults (9 without the grant), alongside at most
+`(max_attempts + 1) × patch_max_attempts` PATCH calls (8; 6 without it).
 
 `chunks` is the per-part TRANSLATE crash-resume state: a list of completed
 part translations (each a list of translated line strings, in part order),
@@ -2339,6 +2485,7 @@ after filling — typos fail fast.
 | `translation.md` | TRANSLATE (per chunk) | `target_lang glossary feedback_section chapter_title chunk_info speech_section style background_section source_lines line_count` |
 | `glossary_expand.md` | GLOSSARY_EXPAND | `source_lang target_lang glossary source_lines translation_lines max_terms` |
 | `faithfulness.md` | FAITH | `source_lang target_lang source_lines translation_lines background_section balance_signals_section` |
+| `translation_patch.md` | PATCH (targeted re-translation of the lines a FAITH rejection anchored) | `source_lang target_lang glossary style background_section speech_section issues_block windows_block` |
 | `tn_generate.md` | TN_GENERATE | `source_lang target_lang source_lines translation_lines background_section glossary max_notes` |
 | `recap.md` | rolling story recap (post-ASSEMBLE record; pre-translate backfill) | `source_lang target_lang previous_recap chapter_title chapter_text` |
 | `glossary_merge.md` | glossary collision merge | `existing_json proposed_json` |
@@ -2349,6 +2496,7 @@ after filling — typos fail fast.
 | `style_profile.md` | `--style auto` init / `profile` (legacy) | `source_lang target_lang sample_text` |
 | `consensus.md` | arbitration for a job with no `consensus_<job>.md` in either layer | `task_prompt candidates_section` |
 | `consensus_translator.md` | arbitration for a `translator` fan-out | `task_prompt candidates_section` |
+| `consensus_patch.md` | arbitration for a PATCH call's `translator` fan-out (named by the call's `arbitration`, not by a job) | `task_prompt candidates_section` |
 | `consensus_glossary.md` | arbitration for a `glossary` fan-out | `task_prompt candidates_section` |
 | `consensus_reviewer.md` | arbitration for a `reviewer` fan-out | `task_prompt candidates_section` |
 | `consensus_annotator.md` | arbitration for an `annotator` fan-out | `task_prompt candidates_section` |
@@ -2374,10 +2522,32 @@ customized general `consensus.md` is bypassed for every fan-out job. A job with 
 **single** provider block returns before any template is loaded, so it loads
 none.
 
+One call can name its own arbitration prompt instead of its job's: the PATCH
+stage is a `translator` call whose candidates are line patches
+(`{"lines": [...]}`, no title), which `consensus_translator.md` would
+disqualify, so it passes `arbitration: "patch"` and the merge resolves
+`consensus_patch.md` through the same overlay (project first, then shipped)
+and the same fallback to `consensus.md`. The arbitrator **block** is still the
+job's own — `providers.consensus_translator` where authored, else
+`providers.consensus` — and the fan-out is unchanged.
+
 `source_lines` / `translation_lines` are substituted as JSON arrays (compact,
-`ensure_ascii=False`); `glossary_review.md`'s and `notes_review.md`'s
+`ensure_ascii=False`) — for FAITH only, arrays of 1-based `{"i": n, "t":
+"<line>"}` objects, so the reviewer can cite the line numbers PATCH
+targets; GLOSSARY_EXPAND and TN_GENERATE keep plain string arrays.
+`glossary_review.md`'s and `notes_review.md`'s
 `entries` as one compact JSON
-object per line (one batch of entries per model call). The `glossary` block
+object per line (one batch of entries per model call).
+`translation_patch.md`'s `issues_block` lists, per target line in order,
+each issue anchored to it as `- Line N (severity/category): reason`;
+`windows_block` is one `[Lines a-b]` block per context window, every line
+shown as its number, its `source:` text and its current translation, a
+target marked `[FIX] i=N` with its current text labelled `REJECTED:`, every
+other line `[CTX] i=N` with `translation:` (read-only); `speech_section` is
+the speech-structure section restricted to the speeches containing a target
+line (empty when none does); `glossary` is the contextual glossary over the
+windows' source text; `background_section` carries the novel background and
+the recap but no reference chapters. The `glossary` block
 renders in the Hy-MT2 trained terminology format — one pure pair per line:
 `筑基 translates to "Foundation Establishment"` — with no categories or
 definitions in the translation prompt (they live in glossary.json for the
@@ -2482,7 +2652,27 @@ NOT blaming it is a real failure and stays on the retry ladder.
   `category` enum (above) legitimately includes `unit` — and it is a
   different surface from `review glossary`'s unknown-category heuristic
   finding, which reports a stored entry instead of fixing it
-- FAITH → `{"verdict": "SUCCESS"|"FAILURE", "reasons": [str]}`
+- FAITH → `{"verdict": "SUCCESS"|"FAILURE", "reasons": [str], "issues":
+  [{"line": int, "severity": "critical"|"major"|"minor", "category":
+  "omission"|"distortion"|"terminology"|"register"|"untranslated"|"alignment",
+  "reason": str}]}` (`VERDICT_SCHEMA`; all three top-level keys and all four
+  issue keys required, `additionalProperties: false` at both levels). On
+  FAILURE every reason starts `Line N:` (`Line 0:` for a chapter-wide
+  problem) and every defect has one issue with the same `line`; on SUCCESS
+  `reasons` is empty and `issues` empty or minor-only. A `minor` issue never
+  fails a chapter on its own and is never patched. A reply with no `issues`
+  key (a project's own `faithfulness.md`) is still read, and simply has no
+  patch targets; a rejection with issues but no reasons gets its feedback
+  synthesized from the issues as `Line N (severity/category): reason`, so
+  the retry never loses its diagnosis
+- PATCH → `{"lines": [{"i": int, "t": str}, ...]}` (`PATCH_SCHEMA`, no
+  `title`) — exactly one entry per target line, echoing its `i`. Validated
+  in order: unparseable or the wrong shape is `malformed`; an `i` set that
+  is not exactly the targets (duplicates included) is `index_mismatch`; an
+  empty `t` for a non-empty source line is `empty_line`; no target whose
+  text differs from the rejected line is `unchanged` (a model may return a
+  line unchanged when its issue plainly does not apply, but not every line).
+  Each is a `patch_escalated` reason
 - recap → `{"recap": str}` — the updated running story-so-far recap
   (`templates/recap.md`): at most 120 words, target language, third
   person; recorded once per chapter after ASSEMBLE and read back as the

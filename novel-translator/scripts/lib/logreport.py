@@ -124,34 +124,42 @@ def _header(stem: str, number: Any, rows: list[dict],
 
 
 def _stages(rows: list[dict]) -> list[str]:
-    """Stage timeline in order, collapsing each stage's begin/end pair into
-    one row. A stage with a begin but no end (a crash inside it) is shown
-    explicitly as such rather than dropped."""
-    order: list[str] = []
-    spans: dict[str, dict] = {}
+    """Stage timeline in order, collapsing each pass's begin/end pair into
+    one row.
+
+    A pass is keyed on (stage, attempt, round), like
+    logdashboard._stage_spans: a retried stage gets one row per attempt, and
+    a stage re-run inside one attempt after a targeted patch gets one row
+    per round, so the second VALIDATE of an attempt never overwrites the
+    first. An event written before rounds existed carries no `round` and
+    reads as round 0. A pass with a begin but no end (a crash inside it) is
+    shown explicitly as such rather than dropped."""
+    order: list[tuple[str, Any, Any]] = []
+    spans: dict[tuple[str, Any, Any], dict] = {}
     for row in rows:
         if row.get("event") != "stage":
             continue
-        stage = str(row.get("stage"))
-        if stage not in spans:
-            order.append(stage)
-            spans[stage] = {"attempt": row.get("attempt"), "start": None, "elapsed": None}
+        key = (str(row.get("stage")), row.get("attempt"), row.get("round", 0))
+        if key not in spans:
+            order.append(key)
+            spans[key] = {"start": None, "elapsed": None}
         if row.get("phase") == "begin":
-            spans[stage]["start"] = row.get("ts")
+            spans[key]["start"] = row.get("ts")
         else:
-            spans[stage]["elapsed"] = row.get("elapsed_s")
+            spans[key]["elapsed"] = row.get("elapsed_s")
     if not order:
         return ["_no stage events recorded_"]
-    lines = ["| stage | attempt | elapsed_s | began |",
-             "|---|---|---|---|"]
-    for stage in order:
-        span = spans[stage]
+    lines = ["| stage | attempt | round | elapsed_s | began |",
+             "|---|---|---|---|---|"]
+    for key in order:
+        stage, attempt, patch_round = key
+        span = spans[key]
         elapsed = ("-" if span["elapsed"] is None else span["elapsed"])
         began = span["start"] or "-"
         if span["elapsed"] is None:
             began = f"{began} (did not end - see outcome)"
-        lines.append(f"| {_cell(stage)} | {_cell(span['attempt'])} | "
-                     f"{_cell(elapsed)} | {_cell(began)} |")
+        lines.append(f"| {_cell(stage)} | {_cell(attempt)} | "
+                     f"{_cell(patch_round)} | {_cell(elapsed)} | {_cell(began)} |")
     return lines
 
 

@@ -27,7 +27,10 @@ either layer; the skill ships one for every job in config.CONSENSUS_JOBS, so
 none of them reaches it. A project's own consensus_<job>.md wins for its own
 job under the same overlay every other prompt uses, and a project's own
 consensus.md is bypassed for all of them. _resolve_template carries the
-resolution order and its exact fallback condition.
+resolution order and its exact fallback condition. A call may name its own
+arbitration prompt instead (chat's `arbitration`, e.g. "patch" ->
+consensus_patch.md) when one job runs a task in a different output shape; the
+arbitrator block is still the job's.
 
 Failure policy: TERMINAL. Every failure — a candidate that exhausted its
 retries, or a consensus call that exhausted its retries — stops the run with one
@@ -60,8 +63,17 @@ _CONSENSUS_TEMPLATE = "consensus.md"
 _JOB_TEMPLATE_PREFIX = "consensus_"
 
 
-def _resolve_template(project_dir: Path, job: str) -> tuple[str, str]:
+def _resolve_template(project_dir: Path, job: str,
+                      arbitration: str | None = None) -> tuple[str, str]:
     """The arbitration template for `job`, and the name it resolved to.
+
+    `arbitration`, when given, replaces `job` in the per-job name: the call
+    resolves consensus_<arbitration>.md through the same overlay (project
+    first, then shipped) and the same fallback to `consensus.md`. A task one
+    job runs in more than one output shape uses it -- PATCH is a translator
+    call whose candidates are line patches, which consensus_translator.md
+    would disqualify for having no title -- while the arbitrator BLOCK stays
+    the job's own (config.consensus_provider).
 
     Every job that fans out merges its candidates through its OWN prompt --
     consensus_<job>.md -- because what makes one candidate better is different
@@ -88,7 +100,7 @@ def _resolve_template(project_dir: Path, job: str) -> tuple[str, str]:
     from lib import pipeline
 
     templates_dir = project.paths(project_dir)["templates"]
-    job_name = f"{_JOB_TEMPLATE_PREFIX}{job}.md"
+    job_name = f"{_JOB_TEMPLATE_PREFIX}{arbitration or job}.md"
     try:
         return pipeline._load_template(templates_dir, job_name), job_name
     except pipeline.PipelineError:
@@ -196,8 +208,15 @@ def _log_fatal(project_dir: Path, chapter: str | None, job: str,
 def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
          json_schema: dict | None = None,
          max_tokens: int | None = None,
-         chapter: str | None = None) -> str:
+         chapter: str | None = None,
+         arbitration: str | None = None) -> str:
     """client.chat for a job, with multi-model fan-out and consensus merging.
+
+    `arbitration`, when given, picks the merge PROMPT
+    (consensus_<arbitration>.md, see _resolve_template) and adds an
+    "arbitration" field to every trace and ledger line this call writes;
+    the fan-out and the arbitrator block are unchanged. None -- the default
+    -- leaves the call byte-identical to one that never passed it.
 
     `chapter` is the calling chapter's file stem, or None for a chapter-less
     job (profile, the review passes); it decides which tier-2 bucket the model
@@ -243,10 +262,12 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
     # share the project's retry budget/backoff, so a rate-limited provider is
     # waited out consistently instead of each call inventing its own ladder.
     policy = config.retry_policy(cfg)
+    tagged = {"arbitration": arbitration} if arbitration is not None else {}
     if len(blocks) == 1:
         return client.chat(blocks[0], prompt, json_schema=json_schema,
                            max_tokens=max_tokens,
                            meta_hook=_trace_hook(project_dir, job,
+                                                 tagged or None,
                                                  chapter=chapter),
                            retry=policy)
 
@@ -266,7 +287,8 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
             pool.submit(client.chat, block, prompt,
                         json_schema=json_schema, max_tokens=max_tokens,
                         meta_hook=_trace_hook(project_dir, job,
-                                              {"candidate": i, "candidates": n},
+                                              {"candidate": i, "candidates": n,
+                                               **tagged},
                                               chapter),
                         retry=policy)
             for i, block in enumerate(blocks, start=1)
@@ -313,7 +335,7 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
         f"### Candidate {i} (model: {_model_label(blocks[i - 1])})\n\n{text}"
         for i, text in survivors
     ]
-    template, template_name = _resolve_template(project_dir, job)
+    template, template_name = _resolve_template(project_dir, job, arbitration)
     c_prompt = pipeline.fill(
         template,
         {"task_prompt": prompt,
@@ -324,5 +346,5 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
         cblock, c_prompt, json_schema=json_schema, max_tokens=c_max,
         enforce_ceiling=False,
         meta_hook=_trace_hook(project_dir, "consensus",
-                              {"consensus_for": job}, chapter),
+                              {"consensus_for": job, **tagged}, chapter),
         retry=policy)
