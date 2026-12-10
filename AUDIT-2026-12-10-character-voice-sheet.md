@@ -19,7 +19,38 @@ Gate: `$env:TEMP='D:\Temp\nt-gate'; $env:TMP='D:\Temp\nt-gate'; $env:PYTHONIOENC
 
 ## P1 — static audit (exactly one round)
 
-Six lenses dispatched on `minimax/MiniMax-M3` (effort on), read-only, no gate runs. Landed so far: goal-testability (12 findings), goal-achievement (11), data-safety-and-migration (9). Still running: feasibility, convention-poisons, prompt-and-model-behaviour. **The plan is not amended until all six land — merge once.**
+Six lenses dispatched on `minimax/MiniMax-M3` (effort on), read-only, no gate runs. **All six landed and were merged once**, as the workflow requires: goal-testability (12 findings), goal-achievement (11), data-safety-and-migration (9), prompt-and-model-behaviour (10), convention-poisons (8), feasibility (5). 55 raw findings → 27 deduplicated → 5 confirmed-by-convergence clusters, 2 refuted, 1 accepted limitation, the rest precision/wording. The plan was amended in one pass (347 → 415 lines); §1–§6's original body is untouched.
+
+### Merge outcome — structural dispositions (all applied to the plan)
+
+| # | Disposition | Where | Lenses |
+|---|---|---|---|
+| D1 | `snapshot` stores COPIES; `apply_updates` REPLACES dicts and never touches an unnamed entry; stamp only a changed entry; `save_diff` takes `modified` explicitly | §0.3, §0.4, §8.6 | 4 |
+| D2 | Concurrent manual edit WINS even over an entry the stage touched, one `[warn]`; `changed` guard; mid-flight deletion writes nothing | §0.4, §8.6 | 3 |
+| D3 | `read` sanitizes per-entry types; `contextual` filters non-str — the per-attempt call at `pipeline.py:2258` is outside every try/except | §0.5, §8.1, §8.6 | 1 + orchestrator verification |
+| D4 | Error guard is `except client.LLMFatal: raise`, NOT `except PipelineError: raise`; goal prose narrowed | §0 prose, §0.5, §8.4, §12.1 | 3 |
+| D5 | `faithfulness.md` NOT edited; one non-verdict-bearing guidance line inside the rendered block | §8.3, §8.7, §12.1 | 4 |
+| D6 | v021 DELETES the inherited key; `test_migrate.py` 1i/1j2 updated to exempt `characters` | §8.2, §8.8, §10, §12.1 | 3 |
+| D7 | `cmd_init` `existing_state` predicate learns the sheet; `(every job)` console line corrected | §0.9, §8.2, §9, §10 | 2 |
+| D8 | Delegated matcher called UNCAPPED; adapted view carries FULL entry dicts | §0.1, §8.3, §8.6 | 3 |
+| D9 | Stage owns every console line; `save_diff` returns reasons and prints nothing; `stage_exit` always runs | §8.4, §8.6 | 3 |
+| D10 | `name` optional in schema; pinned only on an exact glossary `source` match with non-blank `translation` | §0.3, §8.5, §8.6 | 2 |
+| D11 | `consensus_characters.md` carries EXACTLY `{{task_prompt}}` + `{{candidates_section}}` and an explicit `{"updates": [...]}` output instruction | §8.5 | 1 |
+| D12 | Prompt-sniffing fakes route on `job` FIRST — the injected block carries model-authored text | §8.5, §10 | 1 |
+| D13 | `max_character_updates` (15) caps applied rows; `known_characters` is the same SET but ~1.4x the rendering | §0.3, §8.5, §8.8 | 1 |
+| D14 | Doc mirrors: SKILL.md:662-664 inheritance sentence, EXAMPLES.md:483-485, init console line; counts become RULES per the maintainer's v2-overlay decision | §11 | 2 |
+| D15 | v021 DESCRIPTION names every effect; `.history.json` APPENDS revisions | §8.8 | 1 |
+| D16 | Precision: `min(k, cap)`; resume + fan-out carve-outs; re-init raises; non-blank after strip; block-list normalization before comparing; multi-part integration case; docstring rule governs NEW files only; characters' defaults equal glossary's key-for-key | §0, §8.2, §10 | several |
+
+### Refuted (evidence recorded, not applied)
+
+- **"v021's strip is dead code"** (goal-achievement) — `materialize_config` uses the CURRENT `PROVIDER_JOBS` and seven earlier steps call it, so a one-pass version-0 walk writes the key; v016 keeps the block. Plan §7.1.
+- **"recap.md must change"** (goal-achievement) — editing it would itself break condition 6, and §5 names two templates. Plan §7.1.
+- **Accepted limitation, not a defect:** aliases union forever with no retirement command (§1 non-goals). Hand-editing is the correction path and D2 makes that edit permanent.
+
+### Delta re-audit
+
+The dispositions above are structural (error semantics, a dropped template edit, a changed repo invariant), so the workflow requires a **delta-only** re-audit of what changed — never a second full round. Dispatched after the amendment commit.
 
 ### Confirmed by convergence (≥2 lenses) and re-verified by the orchestrator against the code
 
