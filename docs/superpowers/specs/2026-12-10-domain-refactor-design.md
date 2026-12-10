@@ -75,11 +75,12 @@ scripts/
   translate.py            # thin entry: stream bootstrap, _build_parser, main(),
                           # resolve_project_dir, CliError/_fail
   gen_cli_doc.py          # unchanged contract (reads translate._build_parser)
-  calibrate_speech.py     # unchanged
+  calibrate_speech.py     # import line follows the findings move; behavior unchanged
   lib/
     config.py             # flat - already its own domain
     project.py            # flat - chapters, manifest, frontmatter, completeness
     errors.py             # flat - PipelineError
+    characters.py         # flat - frozen migration v021 imports lib.characters
     text.py               # NEW: exact-duplicate text helpers (_oneline, ...)
     commands/             # CLI implementations, one module per command family
       init.py             #   init, seed, migrate, sync, sync-config
@@ -98,7 +99,10 @@ scripts/
     pipeline/
       __init__.py         # facade: run_chapter, run_range, parse_range, STAGES
       chapter.py          # stage loop, resume, retry/patch budgets
+      context.py          # ChapterRun: the per-chapter state + logging methods
       stages.py           # one function per stage: TRANSLATE ... ASSEMBLE
+      chat.py             # _chat: the consensus wrapper (the test injection seam)
+      util.py             # _cfg_value, _is_count, parse_range + entry helpers
       state.py            # draft state load/save, STATE_VERSION
       templates.py        # fill, loading/revisions, background/neighbor/feedback
       chunking.py         # token caps, packing, escalation, response-cut
@@ -108,17 +112,19 @@ scripts/
       events.py           # chapter start/end logging glue
     llm/
       __init__.py         # facade: chat, probe, resolve_model, errors, extract_json
+      core.py             # chat dispatch, _resolve_cap, auth/url helpers
       retry.py            # retry ladder, wait policy, fatal-code classification
-      openai.py           # OpenAI-compatible backend
-      anthropic.py        # Anthropic backend + usage normalization
+      openai_backend.py   # OpenAI-compatible backend (named to avoid SDK shadowing)
+      anthropic_backend.py # Anthropic backend + usage normalization
+      probe.py            # probe, resolve_model
       extract.py          # JSON extraction, fence/span handling
+      errors.py           # LLMError, LLMFatal, LLMExhausted
       consensus.py        # fan-out/merge (from lib/consensus.py)
     glossary/             # store.py (today's glossary.py), balance.py, verify.py
     review/               # glossary.py (today's review.py), notes.py, fix.py,
                           # findings.py
     notes/                # tn.py, recheck.py (today's tn_recheck.py)
-    story/                # recap.py (today's story.py), characters.py, profile.py,
-                          # styles.py
+    story/                # recap.py (today's story.py), profile.py, styles.py
     ebook/                # epub.py, cover.py, assemble.py, autobuild.py
     logs/
       logger.py           # event writing, run lifecycle
@@ -131,16 +137,20 @@ scripts/
 ```
 
 Facade rule: each package's `__init__.py` re-exports the domain's public
-names - the names other domains call. A facade is the domain's API, not a
-shim for an old path. Internal helpers stay in their submodule; a test that
-swaps a private helper swaps it on the submodule where the name is looked up
-at call time.
+names for import convenience; a facade is the domain's API, not a shim for
+an old path. Production call sites import the DEFINING submodule as an
+object and call through it (`from lib.glossary import store; store.search(...)`),
+never the facade and never a name-import. The swap seam for every name is
+therefore its defining submodule, and tests swap that same object. This
+keeps every attribute swap live regardless of where a function moves.
 
 Commands live under `lib/` so every module shares one import root
 (`scripts/` on sys.path); `translate.py` remains the only entry script.
 
 Flat remainders (config, project, errors, replace, vcs) each already are
 their domain; packaging a single cohesive module would be ceremony.
+characters.py also stays flat: frozen migration v021 imports lib.characters,
+so moving it would break a migration that must not be edited.
 
 ## Decomposition targets
 
