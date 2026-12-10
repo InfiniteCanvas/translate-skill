@@ -58,7 +58,8 @@ import openai
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client, config, logger, pipeline
+from lib import client, config, pipeline
+from lib.logs import logger
 
 # The shipped attempt budget, read from the policy the client actually uses.
 MAX_ATTEMPTS = client._DEFAULT_RETRY["max_attempts"]

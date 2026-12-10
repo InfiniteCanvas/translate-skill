@@ -47,7 +47,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client, config, consensus, findings, logdashboard, logger, pipeline
+from lib import client, config, consensus, findings, pipeline
+from lib.logs import dashboard, logger
 
 PASSED = 0
 FAILED: list[str] = []
@@ -466,11 +467,11 @@ def case_1_patch_success() -> None:
         check("1u success: one patch_resolved for the attempt the patch rescued",
               resolved == [{"chapter": CHAPTER, "attempt": 1, "patches": 1}],
               f"{resolved}")
-        data = logdashboard.collect(proj)
+        data = dashboard.collect.collect(proj)
         check("1v success: the dashboard counts the patch applied and resolved",
               data["patches"] == {"applied": 1, "resolved": 1, "escalated": 0}
               and "Targeted patches: 1 applied, 1 resolved, 0 escalated (hit-rate 100%)"
-              in logdashboard.render(data), f"{data['patches']}")
+              in dashboard.render.render(data), f"{data['patches']}")
 
 
 INELIGIBLE = [
@@ -730,12 +731,12 @@ def case_4_bound() -> None:
         ends = named(events, "chapter_end")
         check("4g bound: chapter_end counts full attempts only",
               ends and ends[0].get("attempts") == 3, f"{ends}")
-        data = logdashboard.collect(proj)
+        data = dashboard.collect.collect(proj)
         check("4k bound: the dashboard reads the always-failing chapter as a 0% "
               "hit-rate",
               data["patches"] == {"applied": 6, "resolved": 0, "escalated": 3}
               and "Targeted patches: 6 applied, 0 resolved, 3 escalated (hit-rate 0%)"
-              in logdashboard.render(data), f"{data['patches']}")
+              in dashboard.render.render(data), f"{data['patches']}")
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), {"max_attempts": 2, "patch_max_attempts": 1})
         fake = Fake(faith=lambda n, p: fail(5, n=n))

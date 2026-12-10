@@ -1,4 +1,4 @@
-"""Tests for lib/logdashboard.py -- the project-wide HTML trace dashboard.
+"""Tests for lib/logs/dashboard/ -- the project-wide HTML trace dashboard.
 
 The dashboard's whole job is to be trusted with numbers it did not measure, so
 these tests are about it never lying and never raising:
@@ -68,7 +68,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import logger, logdashboard
+from lib.logs import dashboard, logger, shared
 
 PASSED = 0
 FAILED: list[str] = []
@@ -195,7 +195,7 @@ def seed_no_tier1(root: Path) -> Path:
 
 
 def html_of(root: Path) -> str:
-    return logdashboard.render(logdashboard.collect(root))
+    return dashboard.render.render(dashboard.collect.collect(root))
 
 
 def json_of(root: Path) -> dict:
@@ -207,7 +207,7 @@ def json_of(root: Path) -> dict:
     visualization would read. A field that only exists in the returned dict is
     not a contract.
     """
-    logdashboard.write_dashboard(root)
+    dashboard.write_dashboard(root)
     return json.loads(
         (root / "logs" / "report.json").read_text(encoding="utf-8"))
 
@@ -293,7 +293,7 @@ def case_1_primary_path() -> None:
         root = Path(td)
         seed_tier1(root)
         data = json_of(root)
-        text = logdashboard.render(data)
+        text = dashboard.render.render(data)
 
         chapter = data["chapters"][0]
         check("1a primary: tier-1 is detected",
@@ -370,7 +370,7 @@ def case_2_escaping() -> None:
               next((r for r in records if r["i"] == "nasty02"), {})
               .get("parsed") == {"verdict": "SUCCESS", "reasons": []}, "")
 
-        expected = json.dumps(logdashboard._ledger_blob(
+        expected = json.dumps(dashboard.render._ledger_blob(
             json_of(root)), ensure_ascii=False,
             default=str).replace("<", "\\u003c")
         check("2g blob: the emitted blob is the documented encoding",
@@ -426,19 +426,19 @@ def case_4_no_invented_numbers() -> None:
                                        "index close lines"),
               data["token_source"])
         check("4c numbers: an unknown duration renders as an em dash",
-              logdashboard._fmt_duration(None) == "-",
-              logdashboard._fmt_duration(None))
+              dashboard.collect._fmt_duration(None) == "-",
+              dashboard.collect._fmt_duration(None))
         check("4d numbers: an unknown count renders as an em dash",
-              logdashboard._fmt_count(None) == "-",
-              logdashboard._fmt_count(None))
+              dashboard.collect._fmt_count(None) == "-",
+              dashboard.collect._fmt_count(None))
         check("4e numbers: zero is rendered as zero, not as unknown",
-              logdashboard._fmt_count(0) == "0",
-              logdashboard._fmt_count(0))
+              dashboard.collect._fmt_count(0) == "0",
+              dashboard.collect._fmt_count(0))
         check("4f numbers: a malformed usage contributes zeros, never a guess",
-              logdashboard._usage_tokens({"prompt_tokens": "x"}) == (0, 0), "")
+              shared._usage_tokens({"prompt_tokens": "x"}) == (0, 0), "")
         check("4g numbers: a non-numeric elapsed_s stays unknown",
-              logdashboard._fmt_duration("abc") == "-",
-              logdashboard._fmt_duration("abc"))
+              dashboard.collect._fmt_duration("abc") == "-",
+              dashboard.collect._fmt_duration("abc"))
 
 
 def case_5_degrades_honestly() -> None:
@@ -543,7 +543,7 @@ def case_8_unclosed_and_multi_run() -> None:
         check("8e unclosed: the latest run decides a recovered chapter",
               by_stem["CHAPTER_0004"]["outcome"] == "translated",
               f"{by_stem['CHAPTER_0004']['outcome']}")
-        text = logdashboard.render(data)
+        text = dashboard.render.render(data)
         check("8f unclosed: a recovered chapter is not stamped red",
               'data-outcome="translated"' in text, "")
         check("8g unclosed: the unresolved one is stamped unclosed",
@@ -581,8 +581,9 @@ def case_9_no_cap() -> None:
         check("9d cap: no body was truncated",
               all(len(r.get("parsed", {}).get("pad", "")) == 4000
                   for r in records if r.get("parsed")), "")
-        check("9e cap: the cap constant is gone from the module",
-              not hasattr(logdashboard, "IO_BYTE_CAP"), "")
+        check("9e cap: the cap constant is gone from every dashboard module",
+              all(not hasattr(m, "IO_BYTE_CAP")
+                  for m in (dashboard, dashboard.collect, dashboard.render)), "")
         check("9f cap: the cap text is nowhere in the page",
               "IO_BYTE_CAP" not in text and "body cap" not in text, "")
 
@@ -607,7 +608,7 @@ def case_10_epub_join() -> None:
               epub is not None, f"{epub}")
         check("10b epub: the latest block wins",
               epub["ok"] is False, f"{epub}")
-        text = logdashboard.render(json_of(root))
+        text = dashboard.render.render(json_of(root))
         check("10c epub: the maintainer's home path is not republished",
               "/home/someone" not in text, "")
 
@@ -629,7 +630,7 @@ def case_11_torn_tail() -> None:
             encoding="utf-8")
         data = json_of(root)
         check("11a torn: the page still renders",
-              "<html" in logdashboard.render(data), "")
+              "<html" in dashboard.render.render(data), "")
         check("11b torn: the torn tail is reported",
               any("mid-block" in g for g in data["gaps"]),
               f"{data['gaps']}")
@@ -641,7 +642,7 @@ def case_12_never_raises() -> None:
         root = Path(td)
         seed_tier1(root)
         target = root / "logs" / "report.html"
-        good = logdashboard.write_dashboard(root)
+        good = dashboard.write_dashboard(root)
         check("12a never-raises: a healthy write returns the path",
               good == target and target.is_file(), f"{good}")
 
@@ -652,16 +653,16 @@ def case_12_never_raises() -> None:
         except OSError:
             pass
         check("12b never-raises: a locked bucket still yields a page",
-              logdashboard.write_dashboard(root) is not None, "")
+              dashboard.write_dashboard(root) is not None, "")
         os.chmod(bucket / "index.jsonl", original.st_mode)
 
         target.unlink()
         target.mkdir()
         check("12c never-raises: an unwritable destination returns None",
-              logdashboard.write_dashboard(root) is None, "")
+              dashboard.write_dashboard(root) is None, "")
         target.rmdir()
 
-        logdashboard.refresh(root)
+        dashboard.refresh(root)
         check("12d never-raises: refresh never raises", True, "")
 
 
@@ -808,11 +809,11 @@ def case_16_tier2_is_the_call_source() -> None:
               == sum(len(c["calls_detail"]) for c in data["chapters"]),
               f"{data['total_calls']}")
         check("16f4 tier2: no chapter with calls shows 'not recorded'",
-              "not recorded" not in logdashboard.render(data), "")
+              "not recorded" not in dashboard.render.render(data), "")
         check("16g tier2: the fan-out ratio survives",
               any(c["candidate"] == 1 and c["candidates"] == 3 for c in calls), "")
         check("16h tier2: the index table carries them",
-              "model-t2" in logdashboard.render(data), "")
+              "model-t2" in dashboard.render.render(data), "")
 
         no_llm = Path(td) / "off"
         seed_tier1(no_llm)
@@ -1020,7 +1021,7 @@ def case_19_fallback_and_unpaired() -> None:
         check("19g fallback: a run with no body is handled, not fatal",
               data2["calls"] == [], "")
         check("19h fallback: the chapter still renders",
-              "<html" in logdashboard.render(data2), "")
+              "<html" in dashboard.render.render(data2), "")
 
 
 def case_20_fanout_width() -> None:
@@ -1059,7 +1060,7 @@ def case_20_fanout_width() -> None:
                        f"CHAPTER_{int(label[1]) + 10:04d}", RID, calls)
 
         data = json_of(root)
-        records = logdashboard._ledger_blob(data)
+        records = dashboard.render._ledger_blob(data)
         by_chapter: dict[str, list[dict]] = {}
         for r in records:
             if r["shape"] == "lines":
@@ -1095,7 +1096,7 @@ def case_20_fanout_width() -> None:
              "candidate": 1, "candidates": 2,
              "body": json.dumps({"verdict": "SUCCESS", "reasons": []})},
         ])
-        rec = logdashboard._ledger_blob(json_of(rev))
+        rec = dashboard.render._ledger_blob(json_of(rev))
         models = {(r["task"], r.get("candidate")): r["model"] for r in rec}
         check("20y fanout: position 1 is a different model per job",
               models.get(("translator", 1)) == "AAA"
@@ -1114,22 +1115,22 @@ def case_21_side_by_side_source() -> None:
     prompt = ("### Task\ntranslate\n\n### Source Data\n"
               + json.dumps([{"i": 1, "t": tricky}, {"i": 2, "t": "第二行"}],
                            ensure_ascii=False))
-    got = logdashboard._json_array_of_i_t(prompt)
+    got = dashboard.collect._json_array_of_i_t(prompt)
     check("21a sbs: source is recovered past bracket-laden prose",
           got is not None and len(got) == 2, f"{got}")
     check("21b sbs: the bracket text survives intact",
           got and got[0]["t"] == tricky, "")
     naive = '[{"i": 1, "t": "a}b"}'
     check("21c sbs: the naive bracket regex pattern is not used",
-          logdashboard._json_array_of_i_t(naive) is None,
+          dashboard.collect._json_array_of_i_t(naive) is None,
           "a regex would mis-parse this")
     check("21d sbs: prose with no array returns None, never raises",
-          logdashboard._json_array_of_i_t("no arrays here") is None, "")
+          dashboard.collect._json_array_of_i_t("no arrays here") is None, "")
     check("21e sbs: unbalanced brackets do not raise",
-          logdashboard._json_array_of_i_t('[[{"i": 1, "t": "x"}') is None, "")
+          dashboard.collect._json_array_of_i_t('[[{"i": 1, "t": "x"}') is None, "")
     check("21f sbs: an escaped quote inside a string does not desync it",
           (lambda a: a is not None and a[0]["t"] == 'say "hi"')(
-              logdashboard._json_array_of_i_t(
+              dashboard.collect._json_array_of_i_t(
                   '[{"i": 1, "t": "say \\"hi\\""}]')), "")
 
 
@@ -1215,7 +1216,7 @@ def case_23_no_chapter_claims_a_cause_it_cannot_know() -> None:
         empty_ch = [c for c in data_bare["chapters"] if c["stem"] == "CHAPTER_0002"]
         check("23c0 honesty: the fixture really is call-less",
               empty_ch and empty_ch[0]["calls_detail"] == [], "")
-        text_bare = logdashboard.render(data_bare)
+        text_bare = dashboard.render.render(data_bare)
         m = re.search(r"<h4>Model calls</h4>(.*?)(?=<h4|<div class=\"tip|</ul>)",
                       text_bare, re.S)
         panel = m.group(1) if m else ""
@@ -1403,13 +1404,13 @@ def case_27_report_json_is_the_data_contract() -> None:
         root = Path(td)
         seed_tier1(root)
         check("27a json: write_dashboard writes it",
-              logdashboard.write_dashboard(root)
+              dashboard.write_dashboard(root)
               == root / "logs" / "report.html", "")
         payload = root / "logs" / "report.json"
         check("27b json: the artifact exists", payload.is_file(), "")
         raw = payload.read_text(encoding="utf-8")
         data = json.loads(raw)
-        live = logdashboard.collect(root)
+        live = dashboard.collect.collect(root)
         check("27c json: it is collect()'s output, not a subset",
               set(data) == set(live),
               f"{sorted(set(data) ^ set(live))}")
@@ -1435,7 +1436,7 @@ def case_27_report_json_is_the_data_contract() -> None:
 
         refresh_only = Path(td) / "auto"
         seed_no_tier1(refresh_only)
-        logdashboard.refresh(refresh_only)
+        dashboard.refresh(refresh_only)
         check("27i json: the automatic refresh writes it too",
               (refresh_only / "logs" / "report.json").is_file(), "")
         check("27j json: and it is the honest degraded dataset",
@@ -1447,7 +1448,7 @@ def case_27_report_json_is_the_data_contract() -> None:
         target = held / "logs" / "report.json"
         target.mkdir(parents=True)
         check("27k json: an unwritable data file does not fail the page",
-              logdashboard.write_dashboard(held) is not None, "")
+              dashboard.write_dashboard(held) is not None, "")
         check("27l json: and the page is still there",
               (held / "logs" / "report.html").is_file(), "")
         target.rmdir()
@@ -1460,24 +1461,28 @@ def case_28_styles_and_script_are_real_files() -> None:
     Extraction is only worth doing if the output contract survives it. It did:
     report.html remains ONE portable file, so an archived or emailed report
     renders styled with its ledger working. An external <link> or
-    <script src> would be a regression, not an improvement.
+    <script src> would be a regression, not an improvement. The literal guard
+    scans every dashboard module -- collect, render and the write facade --
+    so the split cannot re-inline the literals in a second file.
     """
-    assets = (Path(logdashboard.__file__).resolve().parent.parent.parent
-              / "assets" / "dashboard")
+    assets = (Path(dashboard.collect.__file__).resolve()
+              .parent.parent.parent.parent.parent / "assets" / "dashboard")
     check("28a assets: the dashboard assets directory is where it is declared",
-          assets == logdashboard.DASHBOARD_DIR,
-          f"{assets} vs {logdashboard.DASHBOARD_DIR}")
+          assets == dashboard.collect.DASHBOARD_DIR,
+          f"{assets} vs {dashboard.collect.DASHBOARD_DIR}")
     for name in ("report.css", "report.js"):
         path = assets / name
         check(f"28 assets: {name} is a real file with real content",
               path.is_file() and path.stat().st_size > 1000,
               f"{path}")
 
-    check("28b assets: the literals are gone from the module",
-          not hasattr(logdashboard, "_CSS")
-          and not hasattr(logdashboard, "_LEDGER_JS"), "")
-    source = Path(logdashboard.__file__).read_text(encoding="utf-8")
-    check("28c assets: and gone from its source text too",
+    modules = (dashboard, dashboard.collect, dashboard.render)
+    check("28b assets: the literals are gone from every dashboard module",
+          all(not hasattr(m, "_CSS") and not hasattr(m, "_LEDGER_JS")
+              for m in modules), "")
+    source = "\n".join(Path(m.__file__).read_text(encoding="utf-8")
+                       for m in modules)
+    check("28c assets: and gone from their source text too",
           '_CSS = """' not in source and "_LEDGER_JS = r\"\"\"" not in source, "")
 
     with tempfile.TemporaryDirectory() as td:
@@ -1515,11 +1520,11 @@ def case_29_missing_dashboard_assets() -> None:
     aside for the case and restored in a finally, because a suite that leaves the
     checkout without its own assets breaks every case after it.
     """
-    assets = logdashboard.DASHBOARD_DIR
+    assets = dashboard.collect.DASHBOARD_DIR
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         seed_tier1(root)
-        good = logdashboard.write_dashboard(root)
+        good = dashboard.write_dashboard(root)
         before = (root / "logs" / "report.html").read_bytes()
         before_json = (root / "logs" / "report.json").read_bytes()
         check("29a missing-assets: a healthy run writes both artifacts",
@@ -1532,9 +1537,9 @@ def case_29_missing_dashboard_assets() -> None:
             check("29b missing-assets: the directory really is gone",
                   not assets.exists(), f"{assets}")
             with contextlib.redirect_stdout(page_buf):
-                result = logdashboard.write_dashboard(root)
+                result = dashboard.write_dashboard(root)
             with contextlib.redirect_stdout(refresh_buf):
-                logdashboard.refresh(root)
+                dashboard.refresh(root)
         finally:
             if aside.exists():
                 shutil.move(str(aside), str(assets))
@@ -1564,7 +1569,7 @@ def case_29_missing_dashboard_assets() -> None:
               f"{warns}")
 
         (root / "logs" / "report.json").unlink()
-        after = logdashboard.write_dashboard(root)
+        after = dashboard.write_dashboard(root)
         check("29i missing-assets: the next run rebuilds both artifacts",
               after == good and (root / "logs" / "report.json").is_file()
               and (root / "logs" / "report.html").is_file(),
@@ -1625,7 +1630,7 @@ def case_30_patch_counts_and_round_spans() -> None:
         check("30b patches: the run totals sum the chapters",
               data["patches"] == {"applied": 3, "resolved": 1, "escalated": 1},
               f"{data['patches']}")
-        text = logdashboard.render(data)
+        text = dashboard.render.render(data)
         check("30c patches: the Health line's hit-rate is resolved / (resolved + "
               "escalated)",
               "Targeted patches: 3 applied, 1 resolved, 1 escalated (hit-rate 50%)"
@@ -1648,7 +1653,7 @@ def case_30_patch_counts_and_round_spans() -> None:
         root = Path(td)
         seed_tier1(root)
         data = json_of(root)
-        text = logdashboard.render(data)
+        text = dashboard.render.render(data)
         zero = {"applied": 0, "resolved": 0, "escalated": 0}
         check("30h patches: a run with no patch events reports zeros and no line",
               data["patches"] == zero and data["chapters"][0]["patches"] == zero
@@ -1674,7 +1679,7 @@ def case_30_patch_counts_and_round_spans() -> None:
               "Targeted patches: 1 applied, 0 resolved, 0 escalated (hit-rate n/a)"
               in text, "")
         check("30k patches: a patch_resolved event alone counts as resolved",
-              logdashboard._patches([{"event": "patch_resolved",
+              dashboard.collect._patches([{"event": "patch_resolved",
                                       "chapter": "CHAPTER_0001.md", "run_id": RID}],
                                     "CHAPTER_0001", RID)
               == {"applied": 0, "resolved": 1, "escalated": 0}, "")

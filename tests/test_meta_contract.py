@@ -42,7 +42,8 @@ import anthropic
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client, logger
+from lib import client
+from lib.logs import logger
 
 PASSED = 0
 FAILED: list[str] = []

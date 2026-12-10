@@ -62,8 +62,8 @@ changed in code must be propagated to the matching docs. If code changed, run
 stay green forever on the machine that wrote it: comparing a value against a
 SECOND, independent reading of the same quantity holds only while the clock has
 not ticked between the two calls. Two checks here were exactly that, and
-surfaced only under repeated runs — `logger._start_run` stamps `run_id` from
-`time.strftime('%Y%m%d-%H%M%S')` and `logdashboard.collect` stamps
+surfaced only under repeated runs — `logs.logger._start_run` stamps `run_id` from
+`time.strftime('%Y%m%d-%H%M%S')` and `logs.dashboard.collect` stamps
 `generated_at` with `isoformat(timespec="seconds")`, both at one-second
 resolution. Any check spanning a written artifact and a re-collection, or both
 sides of a run reset, inherits the race: the run_id case read a whole bucket

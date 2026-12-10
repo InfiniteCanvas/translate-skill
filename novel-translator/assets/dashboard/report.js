@@ -3,7 +3,7 @@
 //   1. NOTHING comes from the log enters innerHTML. Every value goes in
 //      through textContent or a created element, so a response containing
 //      markup is displayed, never executed.
-//   2. The shape was decided in Python (_parse_body, registry in logdashboard)
+//   2. The shape was decided in Python (_parse_body, registry in logs/dashboard/collect.py)
 //      and shipped as record.shape. This file does NOT re-guess it -- a second
 //      copy of the dispatch rules would be a second thing to keep in sync.
 var BODIES = [];

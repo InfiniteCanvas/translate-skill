@@ -2159,7 +2159,7 @@ broken encoding, which is how the defect survives review.
 One `collect()` feeds both artifacts, so they cannot disagree. The JSON is
 written on **every** dashboard run — both writers, the automatic `_run_end`
 refresh and `translate logs --html` — with no flag to suppress it, and it is the
-shape `logdashboard.collect()` returns, so the page is a *view* of the file
+shape `logs.dashboard.collect.collect()` returns, so the page is a *view* of the file
 rather than a separate interpretation of the logs. It is derived and lives
 under the gitignored `logs/`: delete it and the next dashboard run rebuilds it.
 

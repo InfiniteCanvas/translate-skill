@@ -14,7 +14,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client, config, consensus, logger
+from lib import client, config, consensus
+from lib.logs import logger
 
 PASSED = 0
 FAILED: list[str] = []

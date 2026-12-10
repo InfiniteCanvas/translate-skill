@@ -30,7 +30,8 @@ import json
 from pathlib import Path
 from typing import Any, Iterator
 
-from lib import logger, project
+from lib import project
+from lib.logs import logger, shared
 
 REPORT_NAME = "report.md"
 INDEX_NAME = "index.jsonl"
@@ -94,17 +95,6 @@ def stale_run_ids(project_dir: Path, stem: str) -> set[str]:
     return {r for r in seen - retained if r not in closed}
 
 
-def _usage_tokens(usage: Any) -> tuple[int, int]:
-    """(prompt, completion) token counts. A missing or malformed usage
-    contributes zeros -- the table must never invent numbers."""
-    if not isinstance(usage, dict):
-        return 0, 0
-    prompt = usage.get("prompt_tokens")
-    completion = usage.get("completion_tokens")
-    return (prompt if isinstance(prompt, int) else 0,
-            completion if isinstance(completion, int) else 0)
-
-
 def _header(stem: str, number: Any, rows: list[dict],
             run_ids: list[str]) -> list[str]:
     start = next((r for r in rows if r.get("event") == "chapter_start"), None)
@@ -128,7 +118,7 @@ def _stages(rows: list[dict]) -> list[str]:
     one row.
 
     A pass is keyed on (stage, attempt, round), like
-    logdashboard._stage_spans: a retried stage gets one row per attempt, and
+    logs.dashboard.collect._stage_spans: a retried stage gets one row per attempt, and
     a stage re-run inside one attempt after a targeted patch gets one row
     per round, so the second VALIDATE of an attempt never overwrites the
     first. An event written before rounds existed carries no `round` and
@@ -192,7 +182,7 @@ def _calls(rows: list[dict]) -> list[str]:
              "|---|---|---|---|---|---|---|---|"]
     prompt_total = completion_total = 0
     for call in calls:
-        prompt_tokens, completion = _usage_tokens(call.get("usage"))
+        prompt_tokens, completion = shared._usage_tokens(call.get("usage"))
         prompt_total += prompt_tokens
         completion_total += completion
         candidate = call.get("candidate")

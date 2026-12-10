@@ -51,9 +51,6 @@ TIER_2_EVENTS = frozenset({
     "llm_request", "llm_retry", "llm_response", "result", "chunk", "feedback",
 })
 
-# Model-IO events gated by log_llm: with the gate off, a chapter's tier-2
-# file keeps result/chunk/feedback but carries no per-call record at all --
-# a retry line without its request/response pair would be an orphan.
 _LLM_IO_EVENTS = frozenset({"llm_request", "llm_retry", "llm_response"})
 
 _BODY_EVENTS = frozenset({"llm_request", "llm_response"})
@@ -290,8 +287,10 @@ def log_event(project_dir: Path | str, event: dict[str, Any]) -> None:
     gated against this project's flags resolved once per invocation: tier-1
     events require log_orchestration; llm_request/llm_retry/llm_response
     require log_llm, with the bodies stripped when log_prompt_bodies is off.
-    result/chunk/feedback are unconditional, so log_llm: false still leaves
-    a chapter's tier-2 file with the pipeline's own per-chunk record.
+    The model-IO events are gated as a set: a retry line without its
+    request/response pair would be an orphan. result/chunk/feedback are
+    unconditional, so log_llm: false still leaves a chapter's tier-2 file
+    with the pipeline's own per-chunk record.
 
     A different resolved project_dir gets its own run; assigning
     `_run_path = None` forces the next event to start fresh runs for both
@@ -416,7 +415,7 @@ def current_run_id(project_dir: Path | str) -> str | None:
 
 def bucket_dir(project_dir: Path | str, chapter: str | None) -> Path:
     """The directory holding one bucket's run file, index.jsonl and (for a
-    chapter) report.md. The reader side -- `translate logs`, logreport --
+    chapter) report.md. The reader side -- `translate logs`, logs.report --
     resolves buckets through here so it never re-derives the layout."""
     base = Path(project_dir) / "logs"
     return base if chapter is None else base / "chapters" / _chapter_key(chapter)

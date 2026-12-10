@@ -38,8 +38,9 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import (client, consensus, config, fix, glossary, logger, pipeline,
+from lib import (client, consensus, config, fix, glossary, pipeline,
                  project, verify)
+from lib.logs import logger
 import translate
 
 PASSED = 0

@@ -60,7 +60,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from lib import assemble, autobuild, balance, characters, client, config, consensus, findings, glossary, logger, project, story, styles, tn, vcs
+from lib import assemble, autobuild, balance, characters, client, config, consensus, findings, glossary, project, story, styles, tn, vcs
+from lib.logs import logger
 from lib.errors import PipelineError as _PipelineError
 
 STAGES = (
@@ -1986,10 +1987,10 @@ def _log_chapter_end(project_dir: Path, file: str, entry: dict, outcome: str,
                       attempts=attempts,
                       stages=len(stages_run), calls=stats["calls"],
                       tokens=stats["tokens"], elapsed_s=stats["elapsed_s"])
-    from lib import logreport
-    logreport.write_run_report(project_dir, file,
-                               int(entry.get("number", 0)),
-                               logger.current_run_id(project_dir) or "")
+    from lib.logs import report
+    report.write_run_report(project_dir, file,
+                            int(entry.get("number", 0)),
+                            logger.current_run_id(project_dir) or "")
 
 
 def run_chapter(project_dir: Path, file: str, cfg: dict, force: bool = False,

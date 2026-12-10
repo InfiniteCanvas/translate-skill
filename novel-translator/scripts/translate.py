@@ -55,7 +55,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from lib import characters, client, config, consensus, cover, epub, fix, glossary, logger, logdashboard, logreport, pipeline, project, replace, review, review_notes, story, tn, tn_recheck, vcs
+from lib import characters, client, config, consensus, cover, epub, fix, glossary, pipeline, project, replace, review, review_notes, story, tn, tn_recheck, vcs
+from lib.logs import dashboard, logger, report
 from lib import profile as profile_mod
 from lib import styles as styles_mod
 from lib import verify as verify_mod
@@ -112,7 +113,7 @@ def _run_end(project_dir: Path, command: str, outcome: str,
     Also refreshes the project-wide HTML dashboard. It runs AFTER
     run_range's scheduler.finalize(), so the epub state it reads is settled,
     and it is metadata-only and bounded (~8 KB of index files in, ~30 KB of
-    HTML out). See logdashboard.refresh for why this path does not use
+    HTML out). See logs.dashboard.refresh for why this path does not use
     project.atomic_write_text's 6.3s retry ladder."""
     stats = logger.take_run_stats(project_dir)
     logger.log_event(project_dir, {
@@ -123,7 +124,7 @@ def _run_end(project_dir: Path, command: str, outcome: str,
         "elapsed_s": stats["elapsed_s"],
     })
     logger.index_line(project_dir, None, "close", outcome=outcome)
-    logdashboard.refresh(project_dir)
+    dashboard.refresh(project_dir)
 
 
 def _load_config(project_dir: Path) -> dict:
@@ -2584,7 +2585,7 @@ def cmd_logs(args: argparse.Namespace, project_dir: Path) -> int:
     """
     cfg = _load_config(project_dir)
     if args.html:
-        path = logdashboard.write_dashboard(project_dir)
+        path = dashboard.write_dashboard(project_dir)
         if args.json:
             return 0 if path is not None else 1
         if path is not None:
@@ -2639,7 +2640,7 @@ def cmd_logs(args: argparse.Namespace, project_dir: Path) -> int:
 
     include_io = (args.io if args.io is not None
                   else bool(cfg.get("log_prompt_bodies", True)))
-    written = ([logreport.write_full_report(project_dir, stem, io=include_io)
+    written = ([report.write_full_report(project_dir, stem, io=include_io)
                 for stem in stems] if args.report else [])
 
     if args.json:

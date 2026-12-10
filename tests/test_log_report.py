@@ -1,4 +1,4 @@
-"""Tests for lib/logreport.py and the `translate logs` reader.
+"""Tests for lib/logs/report.py and the `translate logs` reader.
 
 The report is the human-readable face of a chapter's trace logs, and it has
 two readers with different contracts:
@@ -38,7 +38,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import logger, logreport
+from lib.logs import logger, report
 
 PASSED = 0
 FAILED: list[str] = []
@@ -164,7 +164,7 @@ def case_1_run_report() -> None:
                                 "outcome": "needs-review", "attempts": 2,
                                 "stages_run": ["TRANSLATE"], "calls": 1,
                                 "tokens": {}, "elapsed_s": 1.0})
-        logreport.write_run_report(root, "CHAPTER_0001.md", 1, RID)
+        report.write_run_report(root, "CHAPTER_0001.md", 1, RID)
         text = report_of(root)
         check("1a report: the header names the chapter and the outcome",
               "- chapter: CHAPTER_0001" in text
@@ -189,7 +189,7 @@ def case_2_totals() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         seed(root)
-        path = logreport.write_full_report(root, "CHAPTER_0001")
+        path = report.write_full_report(root, "CHAPTER_0001")
         text = report_of(root)
         check("2a totals: the report was written", path is not None
               and path.is_file(), f"{path}")
@@ -207,7 +207,7 @@ def case_3_escaping() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         seed(root)
-        logreport.write_full_report(root, "CHAPTER_0001", io=True)
+        report.write_full_report(root, "CHAPTER_0001", io=True)
         text = report_of(root)
         check("3a escape: a </details> inside a response is escaped",
               "&lt;/details&gt;" in text, "")
@@ -231,7 +231,7 @@ def case_4_bodies() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         seed(root)
-        logreport.write_full_report(root, "CHAPTER_0001", io=True)
+        report.write_full_report(root, "CHAPTER_0001", io=True)
         text = report_of(root)
         check("4a bodies: both stored bodies appear",
               "R1 " in text and "R2" in text, "")
@@ -242,7 +242,7 @@ def case_4_bodies() -> None:
         with tempfile.TemporaryDirectory() as td2:
             root2 = Path(td2)
             seed(root2, with_bodies=False)
-            logreport.write_full_report(root2, "CHAPTER_0001", io=True)
+            report.write_full_report(root2, "CHAPTER_0001", io=True)
             text2 = report_of(root2)
             check("4c bodies: with no stored bodies there are no details blocks",
                   "<details>" not in text2
@@ -257,7 +257,7 @@ def case_5_never_raises() -> None:
         seed(root, truncated=True)
         quiet = io.StringIO()
         with contextlib.redirect_stdout(quiet):
-            path = logreport.write_full_report(root, "CHAPTER_0001")
+            path = report.write_full_report(root, "CHAPTER_0001")
         text = report_of(root)
         check("5a tolerant: a truncated line did not stop the report",
               path is not None and "- chapter: CHAPTER_0001" in text,
@@ -266,7 +266,7 @@ def case_5_never_raises() -> None:
             empty = Path(td2)
             quiet = io.StringIO()
             with contextlib.redirect_stdout(quiet):
-                out = logreport.write_full_report(empty, "CHAPTER_9999")
+                out = report.write_full_report(empty, "CHAPTER_9999")
             check("5b tolerant: an empty chapter warns and returns None",
                   out is None and "no retained run files" in quiet.getvalue(),
                   f"{out} {quiet.getvalue()!r}")
@@ -282,7 +282,7 @@ def case_6_empty_and_header_only() -> None:
         logger.log_event(root, {"event": "chunk", "chapter": "CHAPTER_0001.md"})
         quiet = io.StringIO()
         with contextlib.redirect_stdout(quiet):
-            logreport.write_run_report(root, "CHAPTER_0001.md", 1, RID)
+            report.write_run_report(root, "CHAPTER_0001.md", 1, RID)
         text = report_of(root)
         check("6a header-only: the report still exists",
               "- chapter: CHAPTER_0001" in text, f"{text[:200]}")
@@ -300,10 +300,10 @@ def case_7_stem_and_file() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         seed(root, chapter_field="CHAPTER_0001")
-        logreport.write_run_report(root, "CHAPTER_0001", 1, RID)
+        report.write_run_report(root, "CHAPTER_0001", 1, RID)
         by_stem = report_of(root)
         seed(root, chapter_field="CHAPTER_0001.md")
-        logreport.write_run_report(root, "CHAPTER_0001.md", 1, RID)
+        report.write_run_report(root, "CHAPTER_0001.md", 1, RID)
         by_file = report_of(root)
         check("7a stem/file: both spellings produce the same populated report",
               "- outcome:" in by_stem and "| TRAN\\|SLATE |" in by_stem
@@ -323,10 +323,10 @@ def case_8_stale_runs() -> None:
         with index.open("a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps({"ts": "2025-12-31T23:59:59.000+00:00",
                                  "run_id": old, "phase": "open"}) + "\n")
-        stale = logreport.stale_run_ids(root, "CHAPTER_0001")
+        stale = report.stale_run_ids(root, "CHAPTER_0001")
         check("8a stale: a run with index lines but no files is stale",
               stale == {old}, f"{stale}")
-        logreport.write_full_report(root, "CHAPTER_0001")
+        report.write_full_report(root, "CHAPTER_0001")
         text = report_of(root)
         check("8b stale: the report marks it rather than dropping it",
               "Pruned runs" in text and old in text, "")
@@ -336,7 +336,7 @@ def case_8_stale_runs() -> None:
                                  "run_id": closed, "phase": "open"}) + "\n")
             fh.write(json.dumps({"ts": "2025-12-31T23:59:59.000+00:00",
                                  "run_id": closed, "phase": "close"}) + "\n")
-        stale = logreport.stale_run_ids(root, "CHAPTER_0001")
+        stale = report.stale_run_ids(root, "CHAPTER_0001")
         check("8c stale: a run that was pruned AFTER closing is not stale",
               closed not in stale, f"{stale}")
 
@@ -347,15 +347,15 @@ def case_9_run_files() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         seed(root)
-        logreport.write_full_report(root, "CHAPTER_0001")
-        found = logreport.run_files(root, "CHAPTER_0001")
+        report.write_full_report(root, "CHAPTER_0001")
+        found = report.run_files(root, "CHAPTER_0001")
         check("9a run files: only run-*.jsonl is returned",
               [p.name for p in found] == [f"run-{RID}.jsonl"],
               f"{[p.name for p in found]}")
         check("9b run files: report.md and index.jsonl are excluded",
               all(p.name != "report.md" for p in found), "")
         write_lf(root / "logs" / "chapters" / "CHAPTER_0001" / "llm-old.jsonl", "{}")
-        found = logreport.run_files(root, "CHAPTER_0001")
+        found = report.run_files(root, "CHAPTER_0001")
         check("9c run files: a legacy llm-*.jsonl is not a run file",
               "llm-old.jsonl" not in [p.name for p in found],
               f"{[p.name for p in found]}")
@@ -383,7 +383,7 @@ def case_10_stage_rows_per_round() -> None:
                         stage("VALIDATE", "end", 11, 2, 0, 4.0),
                         stage("FAITH", "begin", 12, 2, 1)):
                 fh.write(json.dumps(row) + "\n")
-        logreport.write_full_report(root, "CHAPTER_0001")
+        report.write_full_report(root, "CHAPTER_0001")
         text = report_of(root)
         rows = [line for line in text.splitlines() if line.startswith("| VALIDATE |")]
         check("10a rounds: the stage table has a round column",

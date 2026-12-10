@@ -58,7 +58,8 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from lib import client, config, logger, project
+from lib import client, config, project
+from lib.logs import logger
 
 _ANNOUNCED: set[tuple[str, int]] = set()
 

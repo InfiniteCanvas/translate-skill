@@ -34,7 +34,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from lib import client, config, consensus, logger, pipeline, project, tn
+from lib import client, config, consensus, pipeline, project, tn
+from lib.logs import logger
 from lib.pipeline import _lang_name, fill
 
 KINDS = ("restates", "overexplains", "wrong", "misanchored")

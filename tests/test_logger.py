@@ -1,4 +1,4 @@
-"""Tests for lib/logger.py: the two-tier run logs, routing, gates and retention.
+"""Tests for lib/logs/logger.py: the two-tier run logs, routing, gates and retention.
 
 Tier 1 is the orchestration timeline at logs/run-<run_id>.jsonl and never
 carries a body; tier 2 is one file per chapter at
@@ -46,7 +46,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 from lib import config
-from lib import logger
+from lib.logs import logger
 from lib import project
 
 PASSED = 0
