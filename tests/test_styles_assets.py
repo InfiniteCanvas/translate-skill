@@ -18,7 +18,7 @@ shipped style name.
 The shipped names are enumerated from the directory (a style added later
 is picked up automatically; nothing is hardcoded to fail).
 
-Self-contained PASS/FAIL script (no pytest). lib/styles.py itself only
+Self-contained PASS/FAIL script (no pytest). lib/story/styles.py itself only
 needs the stdlib, but lib/__init__ siblings pull the usual package -- run
 via uv (deps declared inline below):
 
@@ -36,7 +36,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import styles
+from lib.story import styles
 
 PASSED = 0
 FAILED: list[str] = []

@@ -16,7 +16,7 @@ from types import SimpleNamespace
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import cover as C
+from lib.ebook import cover as C
 from lib import project as P
 from PIL import Image
 

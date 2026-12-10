@@ -15,7 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from lib import balance, config, glossary, pipeline, project
+from lib import config, pipeline, project
+from lib.glossary import balance, store as glossary
 from lib.llm import consensus, errors as llm_errors, extract as llm_extract
 from lib.pipeline import _lang_name, fill
 
@@ -363,7 +364,7 @@ def command_for_finding(finding: dict) -> dict | None:
     Returned shape: ``{"name": "<verb phrase>", "args": {"<flag>": <value>, ...}}``
     where flag names use the same hyphens as the CLI (so `_command_argv`
     can splat them through directly). Used by both `write_report()` (to
-    emit `- Command:` bullets in new reports) and `lib/fix.py` (to
+    emit `- Command:` bullets in new reports) and `lib/review/fix.py` (to
     synthesize commands from legacy reports); keeping a single mapping
     ensures writer and parser never drift.
     """
@@ -417,9 +418,9 @@ def _command_argv(spec: dict) -> list[str]:
     """Render a command_for_finding() spec to subprocess-style argv tokens.
 
     Flag keys use the same hyphenated form as the CLI (so the writer and
-    lib/fix.py can share this verbatim); values are stringified. Used by
+    lib/review/fix.py can share this verbatim); values are stringified. Used by
     write_report() (joined with shlex.quote for the human-readable
-    report line) and intended to be reused by lib/fix.py for actual
+    report line) and intended to be reused by lib/review/fix.py for actual
     subprocess execution."""
     argv: list[str] = []
     name = str(spec.get("name") or "").strip()
@@ -455,7 +456,7 @@ def write_report(
     generation timestamp and generating command, languages, entry and
     batch-error counts, a glossary_digest staleness anchor (sha256 of
     glossary.json's bytes at write time, first 12 hex chars; null when the
-    file is missing -- fix.report_is_stale compares it against the current
+    file is missing -- review.fix.report_is_stale compares it against the current
     file before `review fix` applies anything), the outstanding warn/info
     tally, and the machine-applicable / needs-manual-review split with the
     `[N]` indices of the manual findings -- so an agent pointed at the file

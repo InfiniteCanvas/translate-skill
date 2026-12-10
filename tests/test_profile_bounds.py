@@ -11,7 +11,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 from lib import config
-from lib import profile as profile_mod
+from lib.story import profile as profile_mod
 from lib.llm import core as llm_core
 
 PASSED = 0

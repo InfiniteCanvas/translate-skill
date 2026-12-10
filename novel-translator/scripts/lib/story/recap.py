@@ -54,7 +54,7 @@ def _state_path(project_dir: Path) -> Path:
 def load_state(project_dir: Path) -> dict:
     """Load story_state.json ({"chapters": {}} when missing; a malformed
     file is discarded -- recaps start fresh, never a crash -- with one
-    [warn] line so the reset is never silent; tn.load_history's
+    [warn] line so the reset is never silent; notes.tn.load_history's
     convention). Entries whose stem is absent from the current manifest
     (re-ingestion renumbered a stem) are dropped on load so a
     stale stem can never inject another chapter's recap; pruning is silent
@@ -163,7 +163,7 @@ def _nearest_earlier_recap(state: dict, manifest: list[dict], file: str) -> str:
 def _default_chat(project_dir: Path, cfg: dict,
                   chapter: str | None = None) -> Callable[[str], str]:
     """The recap-provider call, with the pipeline's per-project LLM trace
-    logging (tn_recheck.default_chat's pattern).
+    logging (notes.recheck.make_chat's pattern).
 
     `chapter` is the chapter whose tier-2 bucket the exchange belongs in --
     for a backfill that is the PREDECESSOR being summarized, not the chapter

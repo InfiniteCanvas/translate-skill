@@ -40,7 +40,9 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, story, tn_recheck
+from lib import config
+from lib.notes import recheck as tn_recheck
+from lib.story import recap as story
 from lib.llm import consensus as llm_consensus, core as llm_core
 from lib.logs import logger
 

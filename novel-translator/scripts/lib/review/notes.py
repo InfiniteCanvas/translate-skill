@@ -1,6 +1,6 @@
 """Advisory quality review of EXISTING translator's notes (`review notes`).
 
-The glossary review tier (lib/review.py) audits glossary entries; this
+The glossary review tier (lib/review/glossary.py) audits glossary entries; this
 module audits the other hand-reachable artifact, the per-chapter notes
 sidecars (notes/<stem>.json). The goal of the whole notes system is notes
 that add context or explain context lost in translation -- so the audit
@@ -34,7 +34,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from lib import config, pipeline, project, tn
+from lib import config, pipeline, project
+from lib.notes import tn
 from lib.llm import consensus, errors as llm_errors, extract as llm_extract
 from lib.logs import logger
 from lib.pipeline import _lang_name, fill

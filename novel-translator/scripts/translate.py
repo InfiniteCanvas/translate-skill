@@ -55,12 +55,14 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from lib import characters, config, cover, epub, fix, glossary, pipeline, project, replace, review, review_notes, story, tn, tn_recheck, vcs
+from lib import characters, config, pipeline, project, replace, vcs
+from lib.ebook import cover, epub
+from lib.glossary import store as glossary, verify as verify_mod
 from lib.llm import consensus, core as llm_core, errors as llm_errors, extract as llm_extract, probe as llm_probe
 from lib.logs import dashboard, logger, report
-from lib import profile as profile_mod
-from lib import styles as styles_mod
-from lib import verify as verify_mod
+from lib.notes import recheck as tn_recheck, tn
+from lib.review import fix, glossary as review, notes as review_notes
+from lib.story import profile as profile_mod, recap as story, styles as styles_mod
 
 import migrations
 
@@ -1205,7 +1207,7 @@ def cmd_recap(args: argparse.Namespace, project_dir: Path) -> int:
 def cmd_verify(args: argparse.Namespace, project_dir: Path) -> int:
     """Whole-book glossary-drift scan: two stages, one JSONL, advisory only.
 
-    Stage 1 is deterministic and free (lib/verify.py: source matched against
+    Stage 1 is deterministic and free (lib/glossary/verify.py: source matched against
     the glossary, then the translation's rendering checked); stage 2 spends the
     `verify` provider job's calls on the terms that scan flags, and asks whether
     forcing the pinned rendering produces a mistranslation. Stage 2 batches BY

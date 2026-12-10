@@ -31,7 +31,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from lib import findings, project  # noqa: E402
+from lib.review import findings  # noqa: E402
+from lib import project  # noqa: E402
 
 
 def paired_chapters(project_dir: Path) -> list[tuple[str, list[str], list[str]]]:

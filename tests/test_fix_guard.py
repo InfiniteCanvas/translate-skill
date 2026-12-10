@@ -128,7 +128,8 @@ from types import SimpleNamespace
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import fix, glossary, review
+from lib.glossary import store as glossary
+from lib.review import fix, glossary as review
 
 PASSED = 0
 FAILED: list[str] = []

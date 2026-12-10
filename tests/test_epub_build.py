@@ -62,7 +62,7 @@ from types import SimpleNamespace
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import epub as E
+from lib.ebook import epub as E
 from lib import project as P
 import translate
 
@@ -401,14 +401,14 @@ def case_5_autobuild_tri_state() -> None:
 
     with tempfile.TemporaryDirectory() as td:
         root = make_autobuild_project(td)
-        orig_build = translate.epub.build
-        translate.epub.build = lambda *a, **k: (fake_path, None, "")
+        orig_build = E.build
+        E.build = lambda *a, **k: (fake_path, None, "")
         try:
             _res, out, exc = capture(
                 translate._maybe_autobuild, root, {"target_lang": "en"},
                 "glossary replace", True)
         finally:
-            translate.epub.build = orig_build
+            E.build = orig_build
         check("5a autobuild ok=None: no raise (the skip path, not failure)",
               exc is None, f"exc={exc!r}")
         check("5b autobuild ok=None: exact warn",
@@ -418,14 +418,14 @@ def case_5_autobuild_tri_state() -> None:
 
     with tempfile.TemporaryDirectory() as td:
         root = make_autobuild_project(td)
-        orig_build = translate.epub.build
-        translate.epub.build = lambda *a, **k: (fake_path, True, "")
+        orig_build = E.build
+        E.build = lambda *a, **k: (fake_path, True, "")
         try:
             _res, out, exc = capture(
                 translate._maybe_autobuild, root, {"target_lang": "en"},
                 "glossary replace", True)
         finally:
-            translate.epub.build = orig_build
+            E.build = orig_build
         check("5c autobuild ok=True: exact ok line",
               exc is None
               and out == f"[epub-auto] build ok (after glossary replace): "
@@ -434,14 +434,14 @@ def case_5_autobuild_tri_state() -> None:
 
     with tempfile.TemporaryDirectory() as td:
         root = make_autobuild_project(td)
-        orig_build = translate.epub.build
-        translate.epub.build = lambda *a, **k: (fake_path, False, "")
+        orig_build = E.build
+        E.build = lambda *a, **k: (fake_path, False, "")
         try:
             _res, out, exc = capture(
                 translate._maybe_autobuild, root, {"target_lang": "en"},
                 "glossary replace", True)
         finally:
-            translate.epub.build = orig_build
+            E.build = orig_build
         check("5d autobuild ok=False: exact failed-validation warn",
               exc is None
               and out == f"[warn] epub auto-build failed validation: "
@@ -458,14 +458,14 @@ def case_5_autobuild_tri_state() -> None:
 
     with tempfile.TemporaryDirectory() as td:
         root = make_autobuild_project(td)
-        orig_build = translate.epub.build
-        translate.epub.build = lambda *a, **k: (fake_path, None, "")
+        orig_build = E.build
+        E.build = lambda *a, **k: (fake_path, None, "")
         try:
             res, out, exc = capture(
                 translate.cmd_build_epub,
                 argparse.Namespace(skip_check=False), root)
         finally:
-            translate.epub.build = orig_build
+            E.build = orig_build
         check("5f build-epub ok=None: exit 0, no raise",
               exc is None and res == 0, f"res={res} exc={exc!r}")
         check("5g build-epub ok=None: [ok] epub line then the exact skip "

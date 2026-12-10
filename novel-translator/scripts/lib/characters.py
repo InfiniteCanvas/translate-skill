@@ -29,7 +29,8 @@ import copy
 import json
 from pathlib import Path
 
-from lib import glossary, project
+from lib import project
+from lib.glossary import store
 
 VOICE_MAX = 160
 DEFAULT_MAX_UPDATES = 15
@@ -175,9 +176,9 @@ def contextual(data: dict, body: str, cap: int) -> list[tuple[dict, int]]:
     """[(entry, count)] for characters appearing in body, ranked by count desc,
     then last_updated_chapter recency desc, then source asc, capped.
 
-    Matching is glossary.contextual's cross-entry longest-first alternation over
+    Matching is store.contextual's cross-entry longest-first alternation over
     an adapted view carrying the FULL entry dicts. The delegation is UNCAPPED:
-    glossary.contextual sorts (-count, source) and truncates at its own cap,
+    store.contextual sorts (-count, source) and truncates at its own cap,
     which would discard the recency tie-break before this ranking saw it.
     """
     entries = _entries(data)
@@ -190,7 +191,7 @@ def contextual(data: dict, body: str, cap: int) -> list[tuple[dict, int]]:
     if limit <= 0:
         return []
     view = {"terms": [dict(e, source=_key(e), variants=_aliases(e)) for e in entries]}
-    pairs = glossary.contextual(view, body, len(view["terms"]))
+    pairs = store.contextual(view, body, len(view["terms"]))
     ranked = sorted(pairs, key=lambda p: (-p[1], -_recency(p[0]), _key(p[0])))
     return ranked[:limit]
 
@@ -259,7 +260,7 @@ def render_known(matched: list[tuple[dict, int]]) -> str:
 def _pinned_name(g: dict | None, source: str) -> str:
     """The glossary translation for an EXACT source match, else "".
 
-    glossary.find also matches variants, and a variant match means this
+    store.find also matches variants, and a variant match means this
     character's source is an alias of some other term -- that term's
     translation is not this character's name, so it must not pin.
     """

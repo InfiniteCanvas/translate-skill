@@ -60,7 +60,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from lib import assemble, autobuild, balance, characters, config, findings, glossary, project, story, styles, tn, vcs
+from lib import characters, config, project, vcs
+from lib.ebook import assemble, autobuild
+from lib.glossary import balance, store as glossary
+from lib.notes import tn
+from lib.review import findings
+from lib.story import recap as story, styles
 from lib.llm import consensus, errors as llm_errors, extract as llm_extract
 from lib.logs import logger
 from lib.errors import PipelineError as _PipelineError
@@ -1750,7 +1755,7 @@ def _investigate_glossary_rejection(project_dir: Path, cfg: dict, g: dict,
     """
     if not enabled:
         return None
-    from lib import verify as verify_mod
+    from lib.glossary import verify as verify_mod
     try:
         result = verify_mod.investigate_faith(
             project_dir, cfg, g, file, source_lines, lines)
@@ -1854,7 +1859,7 @@ def _record_term_declines(project_dir: Path, cfg: dict, g: dict, state: dict,
     the line counts match by the time FAITH runs) but the detector treats
     defensively anyway.
     """
-    from lib import verify as verify_mod
+    from lib.glossary import verify as verify_mod
     declined = verify_mod.declined_terms(cfg, g, source_body, lines)
     state.setdefault("term_declines", []).append(declined)
     logger.log_event(project_dir, {"event": "term_declines", "chapter": file,

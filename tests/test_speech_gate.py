@@ -31,7 +31,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, findings, pipeline, project
+from lib import config, pipeline, project
+from lib.review import findings
 from lib.logs import logger
 from lib.errors import PipelineError
 

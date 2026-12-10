@@ -17,7 +17,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import glossary, pipeline, verify
+from lib import pipeline
+from lib.glossary import store as glossary, verify
 
 PASSED = 0
 FAILED: list[str] = []

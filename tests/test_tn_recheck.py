@@ -1,4 +1,4 @@
-"""Tests for lib/tn_recheck.py: the `tn` command's re-evaluation engine.
+"""Tests for lib/notes/recheck.py: the `tn` command's re-evaluation engine.
 
 Covers the happy path (fake annotator -> sidecar written, tn_history.json
 updated with last_order/times, sane result counts); legacy migration (a
@@ -66,8 +66,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import project, tn, vcs
-from lib import tn_recheck
+from lib import project, vcs
+from lib.notes import recheck as tn_recheck, tn
 
 PASSED = 0
 FAILED: list[str] = []

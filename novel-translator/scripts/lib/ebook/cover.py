@@ -76,7 +76,7 @@ def _save_jpeg(image: Image.Image, path: Path) -> None:
     """Write a JPEG atomically: encode into a pid-suffixed tmp sibling, then
     os.replace() it into place (project's Windows retry/backoff). A partial
     direct write must never survive -- an existing cover.jpg short-circuits
-    every later run (ensure_cover's fast path, epub.build's set_cover), so a
+    every later run (ensure_cover's fast path, ebook.epub.build's set_cover), so a
     truncated image would ship forever."""
     path = Path(path)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")

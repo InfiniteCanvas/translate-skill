@@ -57,7 +57,9 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 import translate
-from lib import config, glossary, review
+from lib import config
+from lib.glossary import store as glossary
+from lib.review import glossary as review
 
 PASSED = 0
 FAILED: list[str] = []

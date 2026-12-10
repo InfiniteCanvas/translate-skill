@@ -14,8 +14,8 @@ Two stages, because the expensive answer is only worth buying for the terms
 where a cheap answer says "look here".
 
 Stage 1 is deterministic and free, and runs per chapter. For each translated
-chapter, match the chapter's SOURCE against the glossary (glossary.contextual),
-then ask how the TRANSLATION rendered those terms (balance.underused, the same
+chapter, match the chapter's SOURCE against the glossary (glossary.store.contextual),
+then ask how the TRANSLATION rendered those terms (glossary.balance.underused, the same
 classification the pipeline's balance advisory prints). A glossary term that
 appears in the source and is rendered in the translation fewer times than its
 usage floor -- max(1, ceil(min_coverage * src)) -- is a candidate. Natural
@@ -26,7 +26,7 @@ under-used ones, because an absent rendering is already actionable inside a
 translate run: the balance advisory reports it as a drift signal and tells the
 translator to use the canonical form. The FAITH investigation is the one caller
 that cannot use that signal -- the translation was already produced and already
-rejected -- so it asks about drift rows as well (investigate_faith, balance.drifted).
+rejected -- so it asks about drift rows as well (investigate_faith, glossary.balance.drifted).
 
 Stage 2 batches BY TERM, across the whole book, and asks the one question stage
 1 cannot: does forcing this pinned rendering, in these contexts, produce a
@@ -69,7 +69,7 @@ the same wall. Nothing writes glossary.json -- it feeds the translator's
 pinned-terms list, so a flag stored there would change translation behaviour,
 which is a separate decision.
 
-Failure policy follows lib/review.py: one batch's model failure is reported and
+Failure policy follows lib/review/glossary.py: one batch's model failure is reported and
 skipped so a book scan survives a single bad call, while llm.errors.LLMFatal still
 propagates (a provider that will never answer is not a one-batch problem). Every
 error is returned to the caller, which reports it and exits non-zero -- verify
@@ -82,7 +82,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from lib import balance, config, glossary, pipeline, project
+from lib import config, pipeline, project
+from lib.glossary import balance, store as glossary
 from lib.llm import consensus, errors as llm_errors, extract as llm_extract
 from lib.pipeline import _lang_name, fill
 
@@ -409,7 +410,9 @@ def _verdicts(project_dir: Path, cfg: dict, term: dict,
     the FAITH-rejection investigation judges "would FORCING the pin here be a
     mistranslation, and is the entry the fault" (glossary_overbind.md, whose
     verdicts also carry a retire/keep action). The book scan's schema stays
-    action-free so its status-flip contract does not move.
+    action-free so its status-flip contract does not move. An absent or
+    off-vocabulary action keeps the conservative default: only an explicit
+    "retire" ever counts as one.
     """
     label = (f"{term['source']} ({len(blocks)} context(s), "
              f"{', '.join(sorted({b['chapter'] for b in blocks}))})")
@@ -447,8 +450,6 @@ def _verdicts(project_dir: Path, cfg: dict, term: dict,
             "rendered_count": offered[chapter]["rendered_count"],
             "floor": offered[chapter]["floor"],
             "mistranslates": row.get("mistranslates") is True,
-            # An absent or off-vocabulary action keeps the conservative
-            # default: only an explicit "retire" ever counts as one.
             "action": action if action in ("retire", "keep") else "keep",
             "reason": reason if isinstance(reason, str) and reason.strip() else "",
         })
@@ -511,7 +512,9 @@ def _merge(into: dict[tuple[str, str], dict], verdicts: list[dict]) -> None:
     CHAPTER, not per batch: the contexts of that chapter in this batch add to
     the ones already judged, and a confirmation anywhere among them confirms the
     chapter, because a batch boundary is a payload limit and not a judgement
-    about where the drift is."""
+    about where the drift is. Keep-wins: a retire action is destructive and
+    needs every verdict for this (term, chapter) to call for it, the same
+    unanimity-or-no shape as the confirmation itself across batches."""
     for verdict in verdicts:
         key = (verdict["source"], verdict["chapter"])
         current = into.get(key)
@@ -520,9 +523,6 @@ def _merge(into: dict[tuple[str, str], dict], verdicts: list[dict]) -> None:
             continue
         current["mistranslates"] = (current["mistranslates"]
                                     or verdict["mistranslates"])
-        # Keep-wins: a retire action is destructive and needs every verdict
-        # for this (term, chapter) to call for it, the same unanimity-or-no
-        # shape as the confirmation itself across batches.
         current["action"] = ("retire"
                              if current.get("action") == "retire"
                              and verdict.get("action") == "retire"
@@ -578,7 +578,7 @@ def verify_project(project_dir: Path, cfg: dict,
 
     Both sides of the pairing are read through project.read_chapter, never
     raw. The source needs it for its own frontmatter; the translation needs it
-    because assemble.assemble writes frontmatter into every chapter it
+    because ebook.assemble.assemble writes frontmatter into every chapter it
     produces, so reading the translation as a file counted those header lines
     as translated text and rejected every real chapter as unpairable.
 
@@ -687,8 +687,8 @@ def verify_project(project_dir: Path, cfg: dict,
 def declined_terms(cfg: dict, g: dict, source_body: str,
                    translated_lines: list[str]) -> list[str]:
     """The chapter's pinned terms whose canonical rendering the translation
-    declined -- rendered it below the usage floor or not at all, both balance
-    shapes. Sorted sources of exactly the rows investigate_faith's pre-filter
+    declined -- rendered it below the usage floor or not at all, both
+    glossary.balance shapes. Sorted sources of exactly the rows investigate_faith's pre-filter
     keeps, exposed so the pipeline can track per-attempt declines across a
     retry loop and detect a compliance oscillation without paying for any
     stage-2 call. Free: counting only, no model call."""
@@ -723,7 +723,7 @@ def investigate_faith(project_dir: Path, cfg: dict, g: dict, chapter: str,
     with no declined pinned term is dismissed before any call.
 
     Both shapes of decline count, under-use AND a wholesale refusal
-    (balance.underused and balance.drifted). A chapter that renders every
+    (glossary.balance.underused and glossary.balance.drifted). A chapter that renders every
     pinned term it matched zero times is not a weaker over-binding candidate
     than one that renders some of them -- it is the purest one, the shape a
     translator produces when the entry does not fit the sense -- and it is the

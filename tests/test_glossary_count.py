@@ -113,7 +113,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import balance, config, glossary, pipeline, project
+from lib import config, pipeline, project
+from lib.glossary import balance, store as glossary
 import translate
 from translate import CliError
 

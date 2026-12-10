@@ -5,7 +5,7 @@ annotator fresh over the source/translation pair (same tn_generate.md
 template, guided schema, and [Background Information] frame -- novel
 background plus the predecessor chapter's rolling story recap -- as the
 pipeline's TN_GENERATE) and dedup through
-tn.process (same gap rule, history threading, and max_notes cap as
+notes.tn.process (same gap rule, history threading, and max_notes cap as
 TN_DEDUP, with history saved after each successfully processed chapter),
 then write the result to the notes/<stem>.json sidecar and the discarded
 candidates to notes/<stem>.dropped.json. Legacy chapters whose notes are
@@ -29,7 +29,10 @@ import json
 from pathlib import Path
 from typing import Callable
 
-from lib import glossary, pipeline, project, replace, story, tn, vcs
+from lib import pipeline, project, replace, vcs
+from lib.glossary import store as glossary
+from lib.notes import tn
+from lib.story import recap as story
 from lib.llm import errors as llm_errors, extract as llm_extract
 from lib.pipeline import fill
 
@@ -37,7 +40,7 @@ from lib.pipeline import fill
 def _recap_part(recap_state: dict, manifest: list[dict], file: str) -> str:
     """The [Background Information] frame's recap part for re-checking
     `file`: the PREDECESSOR chapter's stored recap rendered through
-    story.story_part -- exactly what the pipeline's TN_GENERATE injects for
+    story.recap.story_part -- exactly what the pipeline's TN_GENERATE injects for
     this chapter -- or "" (first chapter, no state yet, no stored entry).
     Read-only: no LLM call, no backfill, no state writes; any surprise
     (malformed manifest, broken entry) degrades silently to "" so one bad

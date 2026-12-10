@@ -10,8 +10,8 @@ _TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9'’\-]*")
 def is_cjk(text: str) -> bool:
     """Shared "is this string source-script?" predicate over CJK_RE -- the
     widest CJK class in the skill (compat ideographs and halfwidth katakana
-    included), so glossary.set_fields, review.apply_fixes, and
-    fix.invalid_translation_reason all answer it identically. Callers keep
+    included), so glossary.store.set_fields, review.glossary.apply_fixes,
+    and review.fix.invalid_translation_reason all answer it identically. Callers keep
     their own surrounding guards (e.g. isinstance(source, str))."""
     return bool(CJK_RE.search(text))
 
@@ -120,7 +120,7 @@ def classify(entry: dict, src_count: int, translated_lines: list[str],
     This is the single definition of the usage floor,
     `max(1, ceil(src_count * min_coverage))`, and of what counts as
     contamination. check() reports its three severities from it, and
-    lib/verify.py's deterministic stage reads the same verdict through
+    lib/glossary/verify.py's deterministic stage reads the same verdict through
     underused(), so the pipeline's advisory balance and the whole-book verify
     scan can never drift apart on what "under-used" means.
     """
@@ -171,7 +171,7 @@ def underused(pairs: list[tuple[dict, int]],
     "src_count", "tgt_count", "floor".
 
     This is the structured face of check()'s middle tier, for a caller that
-    must act on an under-used term rather than print it: lib/verify.py hands
+    must act on an under-used term rather than print it: lib/glossary/verify.py hands
     each row to the model that decides whether forcing the pinned rendering
     here would mistranslate, and it needs the counts to do that. Ordering is
     check()'s, because both walk `pairs` once through classify().
@@ -181,7 +181,7 @@ def underused(pairs: list[tuple[dict, int]],
     where the count is genuinely ambiguous, because an absent rendering is
     already actionable on its own -- check() reports it as a drift signal and
     the translator is told to use the canonical form. The one caller that
-    cannot use that signal is a FAITH rejection (lib/verify.investigate_faith):
+    cannot use that signal is a FAITH rejection (glossary.verify.investigate_faith):
     the translation was already produced and already rejected, so the absence
     is not a correction to apply but a question to ask."""
     return _rows_of_kind(pairs, translated_lines, min_coverage, fuzzy_max, "under")
@@ -200,7 +200,7 @@ def drifted(pairs: list[tuple[dict, int]],
     than partial under-use, not a weaker one: it is the shape a translator
     produces when forcing the entry produces a mistranslation, and no retry can
     fix it while the entry is still pinned. So the FAITH investigation asks
-    about both (lib/verify.investigate_faith). A whole-book scan does not --
+    about both (glossary.verify.investigate_faith). A whole-book scan does not --
     paying stage 2 for every absent rendering in the book is not a trade it
     makes -- and neither does the balance advisory, which reports these as
     drift signals itself."""
@@ -210,7 +210,7 @@ def drifted(pairs: list[tuple[dict, int]],
 def check(pairs: list[tuple[dict, int]],
           translated_lines: list[str], min_coverage: float = 0.25,
           fuzzy_max: int = 2) -> tuple[list[dict], list[str], list[str]]:
-    """Compare source-side counts (pairs from glossary.contextual()) against
+    """Compare source-side counts (pairs from glossary.store.contextual()) against
     target-side counts.
 
     Three-tier, mostly-advisory semantics. The gate exists to catch DRIFT (a
@@ -222,7 +222,7 @@ def check(pairs: list[tuple[dict, int]],
     Entries whose category is in GUIDE_ONLY_CATEGORIES are skipped entirely:
     they are injected into the translation prompt as rendering guides, and
     counting their short polysemous source strings is noise. Which tier an
-    entry falls into is decided by classify(), which lib/verify.py also reads,
+    entry falls into is decided by classify(), which lib/glossary/verify.py also reads,
     so the two never disagree.
 
     Returns (drift_signals, warnings, over_count):

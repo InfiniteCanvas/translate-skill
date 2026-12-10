@@ -16,7 +16,8 @@ from pathlib import Path
 
 from ebooklib import epub
 
-from lib import project, tn
+from lib import project
+from lib.notes import tn
 
 
 class EpubError(Exception):
@@ -60,7 +61,7 @@ def chapter_md_to_xhtml(md_path: Path, notes: list[dict] | None = None) -> tuple
 
     notes=None keeps the legacy path (existing projects): "[^N]" markers and
     a trailing "## Translator's Notes" section baked into the markdown are
-    parsed back out. notes=<sidecar content> (tn.load_notes) renders the
+    parsed back out. notes=<sidecar content> (notes.tn.load_notes) renders the
     per-chapter notes sidecar instead: stray markers still embedded in the
     file are stripped defensively, each note's stored line index is
     re-resolved against the body (the note's anchor re-locates the line

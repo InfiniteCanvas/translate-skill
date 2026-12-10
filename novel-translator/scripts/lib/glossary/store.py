@@ -34,7 +34,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from lib import balance, project
+from lib import project
+from lib.glossary import balance
 
 CATEGORIES = ("place", "person", "org", "skill", "technique", "level",
               "state", "item", "honorific", "unit", "other")
@@ -46,7 +47,7 @@ def unit_translation_warning(source: str, translation: Any) -> str | None:
 
     balance.check skips the category entirely, so a stored translation on a
     'unit' entry would never be counted or enforced -- every assignment path
-    (model proposal, merge, `glossary set`, review apply_fixes) says so
+    (model proposal, merge, `glossary set`, review.glossary apply_fixes) says so
     instead of storing it silently."""
     if str(translation or "").strip():
         return (f"glossary: '{source}' has a translation but "
@@ -250,7 +251,10 @@ def set_fields(
 
     Returns (new_entry, [(field, old, new), ...]) where each tuple is one
     field that actually differs from the input. Caller decides whether to
-    save based on the changes list -- this function never writes.
+    save based on the changes list -- this function never writes. An empty
+    --context clears the story context; anything else sets it. The term's
+    pin, variants and alternative renderings are not touched -- a context
+    is metadata, not a rendering.
     """
     if not isinstance(entry, dict):
         raise ValueError("entry must be a dict")
@@ -284,9 +288,6 @@ def set_fields(
             changes.append(("definition", old, definition))
 
     if context is not None:
-        # an empty --context clears the story context; anything else sets
-        # it. The term's pin, variants and alternative renderings are not
-        # touched by this - a context is metadata, not a rendering.
         new_context = context.strip()
         old = entry.get("context")
         if old != new_context:
@@ -349,7 +350,9 @@ def merge_entries(
     (keep-first, deduped -- set semantics). Fill the kept entry's
     `definition` only when it is empty AND the removed entry has one; when
     both have one, the removed entry's is discarded with a `[warn]` console
-    line (the kept entry's wording wins). Append the removed entry's
+    line (the kept entry's wording wins). The story context merges the same
+    way: the kept entry's wording wins, and the removed entry's fills an
+    empty one. Append the removed entry's
     canonical source -- plus remove_literal, when given and different -- to
     the top-level `retired` list (set semantics -- no duplicates). Drop the
     removed entry from `terms`. The kept entry's `translation`, `category`,
@@ -415,8 +418,6 @@ def merge_entries(
             f"discarded ('{keep.get('source')}' already has one)"
         )
 
-    # the story context merges the same way the definition does: the kept
-    # entry's wording wins, and the removed entry's fills an empty one.
     keep_ctx = (keep.get("context") or "").strip()
     remove_ctx = (remove.get("context") or "").strip()
     if not keep_ctx and remove_ctx:
@@ -455,7 +456,8 @@ def merge_entries(
 
 def upsert(g: dict, entry: dict) -> bool:
     """Normalize and insert/replace an entry; True if an existing entry was
-    replaced in place, False if appended."""
+    replaced in place, False if appended. A proposal that carries no story
+    context must not erase the one the entry already has."""
     norm = dict(entry)
     if norm.get("variants") is None:
         norm["variants"] = []
@@ -469,8 +471,6 @@ def upsert(g: dict, entry: dict) -> bool:
             norm["alt_translations"] = existing.get("alt_translations") or []
         elif norm["alt_translations"] is None:
             norm["alt_translations"] = []
-        # a proposal that carries no story context must not erase the one
-        # the entry already has
         if not str(norm.get("context") or "").strip():
             if str(existing.get("context") or "").strip():
                 norm["context"] = existing.get("context")

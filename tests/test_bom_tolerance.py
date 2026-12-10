@@ -82,7 +82,11 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 import translate
-from lib import config, fix, glossary, pipeline, profile, project, styles, tn
+from lib import config, pipeline, project
+from lib.glossary import store as glossary
+from lib.notes import tn
+from lib.review import fix
+from lib.story import profile, styles
 from lib.llm import core as llm_core
 
 PASSED = 0

@@ -15,7 +15,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from lib import balance, glossary, project
+from lib import project
+from lib.glossary import balance, store as glossary
 
 
 class ReplaceError(Exception):

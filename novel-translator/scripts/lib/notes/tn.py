@@ -78,7 +78,7 @@ def _line_sort_key(entry: object) -> tuple[int, int]:
     any dict, and the pipeline's own output always carries a validated int
     -- so unusable entries park at the end of the order instead of raising
     a TypeError mid-build. They are not silently lost: every consumer
-    (epub.chapter_md_to_xhtml, review_notes._resolve_line) already drops an
+    (ebook.epub.chapter_md_to_xhtml, review.notes._resolve_line) already drops an
     unresolvable note with a [warn] of its own. Python's sort is stable, so
     several notes sharing one line keep the annotator's relative order.
     """
@@ -164,8 +164,8 @@ def load_notes(project_dir: Path, file: str) -> list[dict]:
 def save_notes(project_dir: Path, file: str, lines: list[str], notes: list) -> list[dict]:
     """Validate notes against the chapter body and write the sidecar.
 
-    lines are the exact body lines the indexes refer to (the list assemble
-    joins; read_chapter's normalization means there is no phantom trailing
+    lines are the exact body lines the indexes refer to (the list
+    ebook.assemble joins; read_chapter's normalization means there is no phantom trailing
     "" element). Each kept note is normalized to {line, term, note,
     category, anchor}, where anchor snapshots the line's first 80
     characters so the epub builder can re-resolve the line after

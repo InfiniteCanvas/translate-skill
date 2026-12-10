@@ -961,7 +961,7 @@ Frontmatter fields (all always present; `0` / `[]` when empty):
 
 Partition rule: a finding lands in `Machine-applicable` iff its fix is
 fully determined by its structured fields — exactly the mapping that emits
-its `- Command:` bullet (`command_for_finding()` in `lib/review.py`), so
+its `- Command:` bullet (`command_for_finding()` in `lib/review/glossary.py`), so
 every machine-applicable finding carries a `- Command:` line and no
 manual-review finding has one; model-tier duplicate/variant findings,
 suggestion-less field kinds, and `other` are manual-review items. Each
@@ -999,7 +999,7 @@ in `Needs manual review` — is the contract `review fix` honors. Every
 value is `shlex.quote()`-escaped, so CJK source terms and spaces survive
 copy-pasting. The bullet is emitted only when the fix is **fully
 determined by the finding's structured fields** (see
-`command_for_finding()` in `lib/review.py`); the closed mapping is:
+`command_for_finding()` in `lib/review/glossary.py`); the closed mapping is:
 
 | Finding kind + data                                  | Emitted command |
 |---|---|
@@ -1293,7 +1293,7 @@ is carried rather than stranded), `chapters.json`'s `file` field, and
 `story_state.json`'s recap keys. Artifacts move BEFORE the manifest is
 rewritten, so a failure partway leaves the manifest pointing at names that
 still exist rather than the reverse; `story_state.json` is read and written
-directly rather than through `lib/story`, whose `load_state` prunes entries
+directly rather than through `lib/story/recap.py`, whose `load_state` prunes entries
 whose stem is absent from the manifest and would discard the recaps instead of
 moving them. A target name that already exists is never clobbered: the file is
 skipped with a `[warn]` naming the clash. **Extra chapters are deliberately not

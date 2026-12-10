@@ -1,4 +1,4 @@
-"""Tests for lib/review_notes.py: the `review notes` advisory audit tier.
+"""Tests for lib/review/notes.py: the `review notes` advisory audit tier.
 
 Covers anchor re-resolution (stored index wins while its line still starts
 with the anchor; a hand-edited body that shifted lines re-locates the note
@@ -45,7 +45,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import review_notes, tn
+from lib.notes import tn
+from lib.review import notes as review_notes
 from lib.llm import core as llm_core
 import translate
 

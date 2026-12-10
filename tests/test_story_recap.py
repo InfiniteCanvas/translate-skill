@@ -13,7 +13,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 from lib import project
-from lib import story
+from lib.story import recap as story
 
 PASSED = 0
 FAILED: list[str] = []

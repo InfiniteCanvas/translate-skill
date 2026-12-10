@@ -8,7 +8,7 @@ duplicate source without a word, upsert() trusts the field shapes, and a
 source colliding with another entry's variant is another silent seed-skip
 (find() resolves it to the wrong entry). These tests pin the shipped files
 against that drift, key for key with the entry schema documented in
-lib/glossary.py's module docstring.
+lib/glossary/store.py's module docstring.
 
 Covered: the catalogue directory yields exactly the four shipped files
 (sorted zh-cultivation/zh-modern/zh-units/zh-wuxia .json -- a path typo in
@@ -43,7 +43,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import glossary
+from lib.glossary import store as glossary
 
 CATALOGUES_DIR = (
     Path(__file__).resolve().parent.parent / "novel-translator" / "assets" / "catalogues"

@@ -23,6 +23,10 @@ The refusal tier is calibrated against a real book before it is allowed
 to refuse anything (see `scripts/calibrate_speech.py`), and the run
 stops rather than re-translating a whole book when the firing rate says
 the check itself is misfiring.
+
+CHECKS fixes the order findings are reported in; CHECK_MEANING names each
+check for the record and for the operator's tools; CHECK_TIER assigns each
+check's tier -- only C1 is certain enough to refuse.
 """
 
 from __future__ import annotations
@@ -32,10 +36,8 @@ from pathlib import Path
 
 from lib import project
 
-# The checks, in the order they are reported.
 CHECKS = ("C1", "C2", "C3", "C4")
 
-# What each check means, for the record and for the operator's tools.
 CHECK_MEANING = {
     "C1": "the source opens a speech here and the translation does not open one",
     "C2": "the source continues an open speech here and the translation starts a new one",
@@ -43,7 +45,6 @@ CHECK_MEANING = {
     "C4": "the source has no mark here and the translation gained one",
 }
 
-# Which tier each check belongs to. Only C1 is certain enough to refuse.
 CHECK_TIER = {"C1": "refuse", "C2": "report", "C3": "report", "C4": "report"}
 
 _QUOTE_CHARS = ('"', "“", "”")
@@ -76,7 +77,8 @@ def check_speech(source_lines: list[str], translated_lines: list[str]) -> list[d
     is the 1-based line number in the SOURCE (the number the translator sees)
     and `what` names the check in words. The two texts are not repeated
     here: the record carries them, and the gate's feedback carries them
-    to the translator.
+    to the translator. A paragraph whose first quote closes inside it is a
+    complete speech or an emphasis, not a speech that runs on.
     """
     findings: list[dict] = []
     speech_open = False
@@ -85,8 +87,6 @@ def check_speech(source_lines: list[str], translated_lines: list[str]) -> list[d
         dst = translated.strip()
         opens, closes = _marks(src)
         leads = src.startswith(_CJK_OPEN)
-        # The paragraph's first quote is closed inside it -> it is a complete
-        # speech or an emphasis, not a speech that runs on.
         paired_inside = (
             opens > 0 and closes > 0 and src.index(_CJK_CLOSE) > src.index(_CJK_OPEN)
         )
@@ -119,9 +119,6 @@ def _finding(check: str, index: int) -> dict:
     }
 
 
-# What a firing is, by the shape of the two texts. The classes are the
-# point of the calibration: a check that cannot say WHICH kind of thing
-# it found cannot be judged.
 FIRING_CLASSES = {
     "C1": "a speech the source opens, dropped - a defect",
     "C2": "one speech split into per-paragraph quotes - a defect",
@@ -133,7 +130,17 @@ FIRING_CLASSES = {
 
 
 def classify_finding(check: str, source: str, translated: str) -> str:
-    """Which kind of thing a firing is, from the shape of the two texts."""
+    """Which kind of thing a firing is, from the shape of the two texts.
+
+    The firing classes are the point of the calibration: a check that
+    cannot say WHICH kind of thing it found cannot be judged. C3: the
+    source's closing mark closes an emphasis pair (an opener that is not
+    at the paragraph's start) when the paragraph does not open with it --
+    a word quoted inside the narration, whose dropping is a rendering
+    choice, not a lost speech. C4: a quote right after a word character
+    is a possessive rendered as a quote; a quote after a space is a title
+    or a term.
+    """
     src = source.strip()
     dst = translated.strip()
     if check == "C1":
@@ -141,16 +148,10 @@ def classify_finding(check: str, source: str, translated: str) -> str:
     if check == "C2":
         return "C2"
     if check == "C3":
-        # The source's closing mark closes an emphasis pair (an opener that
-        # is not at the paragraph's start) when the paragraph does not open
-        # with it - that is a word quoted inside the narration, and dropping
-        # it is a rendering choice, not a lost speech.
         opens = src.count(_CJK_OPEN)
         closes = src.count(_CJK_CLOSE)
         opens_mid = opens > 0 and not src.startswith(_CJK_OPEN)
         return "C3_emphasis" if (opens_mid and closes > 0) else "C3_speech"
-    # C4: a quote right after a word character is a possessive that was
-    # rendered as a quote; a quote after a space is a title or a term.
     for index, char in enumerate(dst):
         if char in ('"', "“") and index > 0 and (dst[index - 1].isalnum()):
             return "C4_possessive"

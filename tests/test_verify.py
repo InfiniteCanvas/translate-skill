@@ -14,8 +14,9 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import (assemble, balance, config, glossary,
-                  pipeline, project, verify)
+from lib import config, pipeline, project
+from lib.ebook import assemble
+from lib.glossary import balance, store as glossary, verify
 from lib.llm import consensus as llm_consensus, core as llm_core
 import translate
 

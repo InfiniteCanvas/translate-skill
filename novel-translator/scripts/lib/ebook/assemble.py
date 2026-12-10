@@ -4,7 +4,7 @@ Output format: YAML frontmatter (source frontmatter plus the translated
 title) and one body line per translated line -- clean markdown only.
 Translator's notes are NOT baked into the file: they live in the
 per-chapter sidecar notes/<stem>.json (written by the caller via
-tn.save_notes), which the epub builder renders as epub3 footnotes.
+notes.tn.save_notes), which the epub builder renders as epub3 footnotes.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ def assemble(
 
     - Frontmatter: source frontmatter + "title" = translated_title.
     - Body: one line per translated line, nothing else. No footnote
-      markers, no notes section -- the notes sidecar (tn.save_notes)
+      markers, no notes section -- the notes sidecar (notes.tn.save_notes)
       carries them alongside the file.
     """
     fm: dict[str, Any] = dict(frontmatter)

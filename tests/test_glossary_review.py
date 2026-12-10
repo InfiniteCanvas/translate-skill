@@ -45,7 +45,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import glossary, review
+from lib.glossary import store as glossary
+from lib.review import glossary as review
 from lib.llm import core as llm_core
 
 PASSED = 0

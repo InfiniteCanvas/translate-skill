@@ -1,7 +1,7 @@
 """Background epub rebuilds after each translated chapter.
 
 The pipeline triggers a build subprocess after every chapter that reaches
-status "translated". Only one build runs at a time (epub.build swaps the
+status "translated". Only one build runs at a time (ebook.epub.build swaps the
 epub into its single export path atomically, but builds are still serialized
 so concurrent rebuilds never overlap); triggers arriving while a build runs
 just set a pending flag. finalize() waits out the running build and, when
@@ -11,7 +11,7 @@ always includes every chapter.
 abort() (the pipeline's Ctrl-C path) and finalize()'s stall arm kill the
 running builder's process tree; the kill is best-effort and never raises
 -- a builder that survives it is warned about, and on a confirmed death
-the child's pid-named epub tmp (a hard kill skips epub.py's finally
+the child's pid-named epub tmp (a hard kill skips ebook/epub.py's finally
 cleanup) is swept. The tree kill reaches the docker CLI and its children
 only: the daemon-side epubcheck container is not our child and may run to
 completion (docker --rm reaps it when it exits).
@@ -27,7 +27,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO
 
-_SCRIPT_PATH = Path(__file__).resolve().parent.parent / "translate.py"
+_SCRIPT_PATH = Path(__file__).resolve().parent.parent.parent / "translate.py"
 
 _REAP_TIMEOUT = 360
 
@@ -42,7 +42,7 @@ else:
 
 def _kill_tree(proc: subprocess.Popen) -> None:
     """Kill proc and its whole process subtree. A plain proc.kill() would
-    orphan the build child's docker CLI grandchild and skip epub.py's
+    orphan the build child's docker CLI grandchild and skip ebook/epub.py's
     finally cleanup; taskkill /T (Windows) and killpg (POSIX) take the whole
     tree down. The tree is the docker CLI and its children only -- the
     daemon-side epubcheck container is not our child and may run to
@@ -177,9 +177,9 @@ class AutoBuildScheduler:
         raised -- abort() runs inside the pipeline's KeyboardInterrupt
         handler, and a raise here would replace the clean Ctrl-C (exit 130)
         with a traceback. On a confirmed death, sweeps the dead child's own
-        epub tmp: the hard kill skips epub.py's finally cleanup, and the tmp
-        is named after the child's pid (epub.py's os.getpid() inside the
-        child). The pid-scoped glob never touches another process's tmp.
+        epub tmp: the hard kill skips ebook/epub.py's finally cleanup, and the
+        tmp is named after the child's pid (ebook/epub.py's os.getpid()
+        inside the child). The pid-scoped glob never touches another process's tmp.
 
         Callers must still hold the child in _proc (it is cleared only
         after this returns)."""

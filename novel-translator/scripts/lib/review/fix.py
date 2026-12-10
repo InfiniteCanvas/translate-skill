@@ -5,12 +5,12 @@ bullet through the skill's CLI as a subprocess. Supports two parser modes:
   1. Explicit: extract every "- Command: <cli-line>" line and shlex.split() it.
   2. Legacy synthesis: when zero explicit Command lines are present, walk the
      finding blocks (### [N] warn|info / kind / source) and synthesize commands
-     via review.command_for_finding() -- kind from heading, source from heading,
+     via review.glossary.command_for_finding() -- kind from heading, source from heading,
      suggestion from - Suggestion: bullet, plus the two exact heuristic reason
      templates for variant_to_remove / merge_with.
 
 The driver never parses - Action: prose; the writer decides machine-actionability
-through one shared mapping function (review.command_for_finding).
+through one shared mapping function (review.glossary.command_for_finding).
 
 Exit codes follow the CLI convention: 0 ok/no-op, 1 any command failed,
 2 usage or setup error (missing report, zero commands parseable or
@@ -18,7 +18,7 @@ synthesizable).
 
 report_is_stale() is the staleness half of the report contract: it
 compares the writer's glossary_digest frontmatter anchor (see
-review.write_report) against the current glossary.json so a report is
+review.glossary.write_report) against the current glossary.json so a report is
 never replayed over glossary data that changed after generation.
 """
 
@@ -34,7 +34,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
 
-from . import balance, glossary, review
+from lib.glossary import balance, store as glossary
+from lib.review import glossary as review
 
 
 _SUPPORTED_VERBS = {"replace", "set", "merge", "retire"}
@@ -66,7 +67,7 @@ class CommandSpec:
 
 def parse_report(path: Path) -> tuple[list[CommandSpec], int]:
     """Parse every - Command: bullet; when none exist, synthesize commands
-    from finding blocks via review.command_for_finding().
+    from finding blocks via review.glossary.command_for_finding().
 
     Returns (specs, total_findings_count). Raises FixError when zero
     commands are extracted in either mode (so the CLI exits 2 with a
@@ -119,7 +120,7 @@ def _report_frontmatter(path: Path) -> dict[str, str]:
 def report_is_stale(project_dir: Path, report_path: Path) -> bool:
     """True when the report was generated against a glossary.json that has
     since changed: its `glossary_digest` frontmatter field (stamped by
-    review.write_report) no longer matches sha256 of the current
+    review.glossary.write_report) no longer matches sha256 of the current
     glossary.json bytes, first 12 hex chars.
 
     cmd_review_fix uses this to refuse replaying suggestions over newer
@@ -234,7 +235,7 @@ def invalid_translation_reason(argv: list[str], g: dict) -> str | None:
     """Why this `glossary replace` / `glossary set` argv would write a
     source-script suggestion into a CJK entry's translation, else None.
 
-    review.apply_fixes() already refuses such suggestions ("suggestion not
+    review.glossary.apply_fixes() already refuses such suggestions ("suggestion not
     in target language"), but `review fix` shells the report's commands
     out to the CLI where nothing re-checked them -- a wrong-language model
     suggestion would land in glossary.json and be rewritten across every
@@ -276,10 +277,10 @@ def _invalid_category_reason(argv: list[str]) -> str | None:
 
     parse_report's explicit mode only checks the verb allowlist, so a
     hand-edited Command bullet can carry any category string -- the child
-    would reject it (glossary.py's CATEGORIES check), count as failed, and
+    would reject it (glossary/store.py's CATEGORIES check), count as failed, and
     under --exit-on-error abort every later finding. The model-driven path
     (command_for_finding) already refuses off-vocabulary categories, so
-    only the hand-edit vector needs guarding. Mirrors glossary.py's
+    only the hand-edit vector needs guarding. Mirrors glossary/store.py's
     validation: case-sensitive membership, value stripped first. None for
     other verbs (only `set` accepts --category), a missing flag, or a
     blank value -- the subprocess reports those itself."""
@@ -317,7 +318,7 @@ def conflict_keys(argv: list[str], g: dict | None) -> set[tuple]:
 
 def _resolve_source(g: dict, value: str | None) -> str | None:
     """Canonical source for a user-supplied lookup value: the matched
-    entry's source when glossary.find() resolves it (source or variants),
+    entry's source when glossary.store.find() resolves it (source or variants),
     else the literal value itself (no entry yet -- the subprocess reports
     that). None only when value is None."""
     if value is None:
@@ -351,7 +352,7 @@ def _conflict_keys(argv: list[str], g: dict) -> set[tuple]:
     edits name their own string and stay untracked. merge keys the resolved
     (--keep, --remove) pair -- one report legitimately emits two merges into
     one keeper. retire keys the resolved source. Sources resolve through
-    glossary.find() so a command naming a variant and one naming the canonical
+    glossary.store.find() so a command naming a variant and one naming the canonical
     source collide, mirroring the in-review path's skip on (entry, field)."""
     if len(argv) < 2 or argv[0] != "glossary":
         return set()
@@ -400,7 +401,7 @@ def run_commands(
     off-vocabulary categories are skipped in-process (see
     static_skip_reason), and its per-written-field key set against the keys
     already queued in THIS call so a second command for the same target is
-    skipped as a conflict -- the in-review path (review.apply_fixes) refuses
+    skipped as a conflict -- the in-review path (review.glossary.apply_fixes) refuses
     same-(entry, field) duplicates the same way (see _conflict_keys).
     """
     specs = list(specs)
