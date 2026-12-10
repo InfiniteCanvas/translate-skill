@@ -226,15 +226,15 @@ stands.
 | Implementer | `minimax/MiniMax-M3.1-Flash-Preview` | Careful developer. Reads before editing, follows the brief exactly, never widens scope, escalates when an instruction cannot be satisfied instead of working around it, **never runs the gates** (the orchestrator runs them). |
 | Test author (optional per phase) | Flash | Writes tests/docs against what actually landed. **Never weakens an existing assertion.** |
 | Fixer | Flash | Minimal surgical fixes. Never weakens or skips a test to make it pass. Escalates on environmental failure. |
-| Auditor | `minimax/MiniMax-M3` | Adversarial: finds what breaks, does not approve. Every finding concrete and evidence-backed (file:line plus the lines read). Read-only. |
-| Confirmer | `minimax/MiniMax-M3` | Independently reproduces high-severity single-source findings from evidence alone. Read-only. |
+| Auditor | `minimax/MiniMax-M4` | Adversarial: finds what breaks, does not approve. Every finding concrete and evidence-backed (file:line plus the lines read). Read-only. |
+| Confirmer | `minimax/MiniMax-M4` | Independently reproduces high-severity single-source findings from evidence alone. Read-only. |
 
 The split is cheap-implements / strong-audits, matching the maintainer's stated
 posture in `AGENTS.md`: **output quality is the priority and token cost is
-explicitly not a constraint.** `MiniMax-M3` is the auditor because it is the
-stronger model of the pair and accepts images and video, which lets an auditor
-read a rendered screenshot or a pipeline diagram as evidence rather than
-inferring from text. A finding is only worth its cost if it is right.
+explicitly not a constraint.** `MiniMax-M4` is the auditor — the maintainer's designated strong audit model
+(replacing M3 on 2026-12-10). When the audit model supports multimodal input, an
+auditor can read a rendered screenshot or a pipeline diagram as evidence rather
+than inferring from text. A finding is only worth its cost if it is right.
 
 ---
 

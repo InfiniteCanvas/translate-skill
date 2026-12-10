@@ -20,7 +20,7 @@ Two things to know before following it:
   consistency.** That is the rule that makes the loop worth running; a test that
   mirrors the plan does not catch a plan-level error.
 - **The role agents are `vt-auditor` and `vt-implementer`**, and the model split
-  (Flash implements, `MiniMax-M3` audits) is applied by the orchestrator at
+  (Flash implements, `MiniMax-M4` audits) is applied by the orchestrator at
   `task`-dispatch time — the runtime pins no model, so a forgotten `model`
   argument silently runs an audit on the session default.
 - **Isolation is checked, not assumed.** An implementer that writes to the main
