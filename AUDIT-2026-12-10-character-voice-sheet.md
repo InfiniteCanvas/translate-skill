@@ -36,7 +36,8 @@ Gate: `$env:TEMP='D:\Temp\nt-gate'; $env:TMP='D:\Temp\nt-gate'; $env:PYTHONIOENC
   - `test_fix_guard.py`: `10e`/`10f` — the expected skip line is unquoted (`--project {other_flag}`); the actual line quotes the token (`'--project=C:/PROGRA~3/Temp/...'`).
   - `test_parser_project.py`: 20 checks — `resolved=R:\Temp\nt-parser-project` against a fixture built from `C:\PROGRA~3\Temp`.
   - Cause, verified rather than inferred: `TEMP`/`TMP` are `C:\PROGRA~3\Temp`, which `Get-Item` reports as `C:\ProgramData\Temp` with `LinkType=Junction`, `Target=R:\Temp`. `Path.resolve()` therefore returns a different path than the fixture, and `shlex.quote` quotes a token containing `~`. Both failures are this machine's temp-directory shape, not a defect in the skill — the same class of environment fix the 1A ledger recorded for the cp1252 console.
-- **Run 2** (gate environment: `TEMP`/`TMP` = `D:\Temp\nt-gate`, a plain directory): (pending)
+- **Run 2** (gate environment: `TEMP`/`TMP` = `D:\Temp\nt-gate`, a plain directory): exit 0 — `71 passed, 0 failed (71 script(s), 3598 check(s))`. Both run-1 failures disappear and the check count rises by 22 (the two failing suites now run every check), so the junction diagnosis is confirmed rather than a defect masked. **This is the baseline every phase gate is measured against.**
+- **Run 3** (same environment, run inside the checkout at the branch point `822092b` with cwd = the checkout): (pending) — confirms the gate is green *in the checkout*, which is where every phase gate runs.
 
 ## D1 — P1 data layer
 
