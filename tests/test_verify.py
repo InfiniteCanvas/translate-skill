@@ -1067,6 +1067,12 @@ def case_job_and_template_coupling() -> None:
           digest in pipeline._shipped_revisions(name), f"digest={digest}")
     check("i5 it carries both placeholders consensus.chat fills",
           "{{task_prompt}}" in text and "{{candidates_section}}" in text, "")
+    for job in config.CONSENSUS_JOBS:
+        ctext = (shipped / f"consensus_{job}.md").read_text(encoding="utf-8")
+        ph = set(pipeline._KEY_RE.findall(ctext))
+        check(f"i5-{job} every arbitrator carries EXACTLY the two placeholders "
+              "consensus.chat fills (a third raises inside the merge)",
+              ph == {"task_prompt", "candidates_section"}, f"got={sorted(ph)}")
     with tempfile.TemporaryDirectory() as td:
         _text, resolved_name = consensus._resolve_template(Path(td), "verify")
         check("i6 a verify fan-out resolves consensus_verify.md, not the "

@@ -76,7 +76,8 @@ Omit `--api-base` to leave the endpoint to `config.local.json` (below); it
 defaults to no endpoint at all, so a machine with no overlay must pass it.
 
 Creates the folder structure, `config.json`, `novel_info.json`,
-`chapters.json`, empty `glossary.json`/`tn_history.json`, an empty `templates/`
+`chapters.json`, empty `glossary.json`/`characters.json`/`tn_history.json` (on a fresh init or
+under `--force`), an empty `templates/`
 over the skill's own prompts (nothing is copied into it — drop a file there to
 override one), backfills frontmatter on bare source chapters,
 scrapes a cover from the source URL (`og:image`) or generates one (title on a
@@ -99,13 +100,15 @@ skill's rules alone — commits are skipped, with one
 `[warn] git: skipping commits - ...` line per run (details in
 file-formats.md § Git history).
 Refuses to overwrite an existing project unless `--force`; the
-`glossary.json`/`tn_history.json`/`story_state.json` reset happens only
-under `--force` (resetting the first two to empty and deleting
+`glossary.json`/`characters.json`/`tn_history.json`/`story_state.json` reset
+happens only under `--force` (resetting the first three to empty and deleting
 `story_state.json`; the per-chapter `notes/` sidecars survive with their
 translated chapters). Re-running `init` without `--force` on a directory
-whose `config.json` was deleted preserves all three files and prints
-`[init] preserving existing glossary.json, tn_history.json, and
-story_state.json (pass --force to reset)`.
+whose `config.json` was deleted preserves all four files and prints
+`[init] preserving existing glossary.json, characters.json,
+tn_history.json, and story_state.json (pass --force to reset)`.
+`characters.json` is part of the state predicate that decides preserve-vs-reset,
+so a project holding ONLY a character sheet is preserved rather than reset.
 
 Optional: `--cover-url` to point at a cover image directly.
 
@@ -645,7 +648,9 @@ background build too. Builds produce no git commits — `export/`,
   adaptation threshold pattern for translation notes. Keep new template
   edits aligned with those patterns.
 - **Providers are per job** in `config.json` (`translator`, `glossary`,
-  `reviewer`, `annotator`, `recap`, `profile`, `verify`, `consensus`; the `recap` job
+  `reviewer`, `annotator`, `recap`, `profile`, `verify`, `characters`,
+  `consensus`; the `characters` job extracts the per-chapter character sheet,
+  the `recap` job
   generates the rolling story-so-far recap — a cheap model is a good fit —
   the `profile` job only serves `--style auto`, and `consensus` merges
   multi-model candidates). Each block declares its wire `protocol` —
@@ -661,7 +666,11 @@ background build too. Builds produce no git commits — `export/`,
   in parallel and merge via that job's arbitrator (see the multi-model
   note under the pipeline). An omitted job inherits the translator's whole
   array element-wise (authored keys win, the job's sampling defaults
-  apply); `consensus` never inherits the array — exactly one block,
+  apply) — with ONE exception: `characters` inherits the GLOSSARY job's
+  blocks, falling back to the translator's only when glossary is unauthored
+  too, so character extraction follows that job's endpoint, model and fan-out
+  width. `init --api-base` therefore authors every job except `characters`.
+  `consensus` never inherits the array — exactly one block,
   defaulting to the translator's first block (its authored keys win;
   temperature 0.2 unless it sets one). As of v015 a fan-out job may also name
   its own arbitrator with an optional `consensus_<job>` sibling key
@@ -705,7 +714,7 @@ background build too. Builds produce no git commits — `export/`,
   provider blocks merges its candidates through its own
   `consensus_<job>.md` (`consensus_translator.md`, `consensus_glossary.md`,
   `consensus_reviewer.md`, `consensus_annotator.md`, `consensus_recap.md`,
-  `consensus_profile.md`), each written for what makes a candidate better at
+  `consensus_profile.md`, `consensus_characters.md`), each written for what makes a candidate better at
   *that* job — line-indexed structure and pinned terminology for a
   translation, evidence for a glossary entry, being grounded in the reviewed
   text for a finding. The general `consensus.md` is reached only for a job the
@@ -876,7 +885,11 @@ background build too. Builds produce no git commits — `export/`,
   or `"anthropic"` for native-Messages endpoints — report-only, nothing
   materialized; an unknown or present-null value is a `[FAIL]`, though
   through the CLI `migrate`'s own load pre-flight refuses that config
-  first). Exit 0 ok/no-op, 2 usage
+  first), and v021 introduces the character voice sheet: it creates
+  `characters.json` when missing (never touching an existing one), ships
+  `character_extract.md` and `consensus_characters.md`, and DELETES a
+  `providers.characters` block that only mirrors `providers.glossary` so the
+  new job keeps inheriting it instead of freezing. Exit 0 ok/no-op, 2 usage
   error (missing config.json, missing skill templates dir, unreadable
   version key, broken chain, project newer than the skill).
 - **Glossary and notes maintenance**: hand-fixes to `glossary.json` are

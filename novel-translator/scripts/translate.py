@@ -55,7 +55,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from lib import client, config, consensus, cover, epub, fix, glossary, logger, logdashboard, logreport, pipeline, project, replace, review, review_notes, story, tn, tn_recheck, vcs
+from lib import characters, client, config, consensus, cover, epub, fix, glossary, logger, logdashboard, logreport, pipeline, project, replace, review, review_notes, story, tn, tn_recheck, vcs
 from lib import profile as profile_mod
 from lib import styles as styles_mod
 from lib import verify as verify_mod
@@ -332,6 +332,7 @@ def cmd_init(args: argparse.Namespace, project_dir: Path) -> int:
     if args.api_base:
         authored["providers"] = {
             job: [{"base_url": args.api_base}] for job in config.PROVIDER_JOBS
+            if job not in config.JOB_INHERITANCE
         }
     try:
         authored["version"] = migrations.current_version()
@@ -360,7 +361,8 @@ def cmd_init(args: argparse.Namespace, project_dir: Path) -> int:
     print(f"[init] wrote {paths['config'].name}")
 
     if args.api_base:
-        print(f"[init] providers: {args.api_base} (every job)")
+        print(f"[init] providers: {args.api_base} (every job except characters, "
+              "which follows glossary)")
     else:
         print("[init] providers: none authored - resolved through "
               "config.local.json")
@@ -393,13 +395,14 @@ def cmd_init(args: argparse.Namespace, project_dir: Path) -> int:
 
     existing_state = (
         paths["glossary"].is_file()
+        or paths["characters"].is_file()
         or paths["tn_history"].is_file()
         or paths["story_state"].exists()
     )
     if existing_state and not args.force:
         print(
-            "[init] preserving existing glossary.json, tn_history.json, and"
-            " story_state.json (pass --force to reset)"
+            "[init] preserving existing glossary.json, characters.json,"
+            " tn_history.json, and story_state.json (pass --force to reset)"
         )
     else:
         if existing_state:
@@ -409,13 +412,15 @@ def cmd_init(args: argparse.Namespace, project_dir: Path) -> int:
             except (OSError, ValueError):
                 note = ""
             print(
-                f"[init] --force: resetting glossary.json{note}, tn_history.json,"
-                " and story_state.json"
+                f"[init] --force: resetting glossary.json{note}, characters.json,"
+                " tn_history.json, and story_state.json"
             )
         glossary.save(project_dir, glossary.empty())
+        characters.save(project_dir, characters.empty())
         paths["tn_history"].write_text("{}\n", encoding="utf-8", newline="\n")
         paths["story_state"].unlink(missing_ok=True)
-        print(f"[init] initialized {paths['glossary'].name} and {paths['tn_history'].name}")
+        print(f"[init] initialized {paths['glossary'].name}, "
+              f"{paths['characters'].name} and {paths['tn_history'].name}")
 
     shipped_templates = sorted(TEMPLATES_SRC_DIR.glob("*.md"))
     if not shipped_templates:

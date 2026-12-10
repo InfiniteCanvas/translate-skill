@@ -227,6 +227,15 @@ set it in the project's config.json or in the skill's config.local.json
 A job named nowhere inherits the translator's array whole, so a config that
 authored an endpoint anywhere passes. Exit 2. See § Exit codes.
 
+**One exception (v021): `characters` inherits the GLOSSARY job's blocks**, not
+the translator's (`config.JOB_INHERITANCE`), falling back to the translator's
+list only when glossary is unauthored too. Character extraction is the same
+kind of structured-extraction work as glossary expansion, so it follows that
+job's endpoint, model, auth and fan-out width by default. `init --api-base`
+therefore authors every job EXCEPT `characters` — authoring it would pin the job
+to the endpoint's default model and defeat the inheritance — and prints
+`[init] providers: <url> (every job except characters, which follows glossary)`.
+
 A **prompt template** resolves in **two layers, lowest precedence first**:
 
 | Layer | Where | Written by |
@@ -304,6 +313,7 @@ stamp; `init` copies no defaults and no overlay values into it.
     "annotator":   [ { "...same block shape, temperature 0.2" } ],
     "recap":       [ { "...same block shape, temperature 0.2" } ],   // rolling story-so-far recap generation (one cheap call per chapter; point it at a cheap model)
     "profile":     [ { "...same block shape, temperature 0.3" } ],   // style-profile generation (--style auto / `profile` only)
+    "characters":  [ { "...same block shape, temperature 0.2" } ],   // character-sheet extraction; UNLIKE every other job it inherits GLOSSARY's blocks when unauthored, not the translator's
     "consensus":   [ { "...same block shape, temperature 0.2" } ]    // merges a multi-model job's candidates into the final response (exactly one block)
   },
   "seed_min_count": 3,           // catalogue term must appear >= N times in source/ to seed
@@ -325,6 +335,9 @@ stamp; `init` copies no defaults and no overlay values into it.
     "respect_retry_after": true  // honor Retry-After / X-RateLimit-Reset
   },
   "contextual_glossary_cap": 200, // safety valve only — every glossary term present in the chapter goes in
+  "contextual_characters_cap": 30, // cap on the [Character Voices] block: matched characters ranked by occurrence count, then last_updated_chapter recency, then source, and only then capped
+  "characters_enabled": true,    // the character voice sheet: false = no CHARACTER_UPDATE stage, no characters call, no [Character Voices] block, and characters.json is never read
+  "max_character_updates": 15,   // cap on the rows one chapter's extraction may apply; a row beyond it is skipped with a reason naming the cap
   "context_prev_chapters": 1,    // preceding chapters shipped as [Reference Chapters] on the TRANSLATE/FAITH prompts (source body, plus the translated body when one exists); 0 = off
   "context_next_chapters": 1,    // following chapters shipped as [Reference Chapters], same rule; 0 = off
   "max_new_terms_per_chapter": 15,
@@ -419,7 +432,7 @@ stamp; `init` copies no defaults and no overlay values into it.
   models. An optional sibling key `consensus_<job>` overrides the global
   `consensus` block for that one job's merge — `<job>` being any of
   `translator`, `glossary`, `reviewer`, `annotator`, `recap`, `profile`,
-  `verify`
+  `verify`, `characters`
   (`consensus` itself is excluded: it is the global arbitrator and never merges
   candidates of its own). A partial block merges KEY-WISE onto the resolved
   global block, so `{"model": "big-arbiter"}` keeps the global's `base_url`,
@@ -427,7 +440,11 @@ stamp; `init` copies no defaults and no overlay values into it.
   override can never quietly re-point a working provider at some other
   endpoint. **An absent `consensus_<job>` resolves to the global block
   unchanged**, so a project that authors none behaves exactly as it did before
-  v015. Resolution order, bottom-up: `PROVIDER_DEFAULTS["consensus"]` ← the
+  v015. **One exception (v021): an absent `consensus_characters` resolves to
+  `consensus_provider(cfg, "glossary")`** — so `consensus_glossary` when authored,
+  else the global block unchanged — because the characters job inherits the
+  glossary job's blocks and its fan-out should merge through the same arbitrator.
+  Resolution order, bottom-up: `PROVIDER_DEFAULTS["consensus"]` ← the
   resolved `providers.consensus` ← the authored `providers.consensus_<job>`.
   `consensus_<job>` is shape-normalized at load (a bare block object → a
   one-element array, so it stays visible in the run ledger's `provider_jobs`
@@ -440,10 +457,12 @@ stamp; `init` copies no defaults and no overlay values into it.
   two or more blocks in any job and no authored `providers.consensus` is
   REFUSED at load (`[FAIL] cannot read config.json: providers.consensus is
   required because N job(s) fan out to more than one model (annotator,
-  glossary, profile, recap, reviewer, translator, verify) and no consensus
+  characters, glossary, profile, recap, reviewer, translator, verify) and no consensus
   provider is set. Add providers.consensus explicitly, or give those jobs a
   single provider block.`, exit 2 — the message names every `CONSENSUS_JOBS`
-  member, so its list follows the schema). Inference must not decide where a
+  member THAT FANS OUT; the eight-job list shown is the case where every job
+  fans out. `characters` follows glossary's fan-out width, so it appears only
+  when glossary itself fans out). Inference must not decide where a
   paid merge call goes: with `consensus` unauthored the fallback is derived from
   `providers.translator[0]` — its endpoint, model, temperature, `max_tokens`,
   `max_tokens_limit` and `extra_body` — so in a two-model translator array
@@ -454,7 +473,8 @@ stamp; `init` copies no defaults and no overlay values into it.
     `_normalize_providers` materializes `consensus` for every config, so the
     loaded dict cannot tell authored from derived. The fan-out list IS computed
     on the normalized dict, which is why it names every `CONSENSUS_JOBS` member
-    even when the file spells out only `translator`.
+    that fans out even when the file spells out only `translator` (characters
+    follows glossary's width, so it is named only when glossary fans out).
   - A `consensus_<job>` key does **not** substitute for the global: with one
     authored and no `consensus`, the load is still refused.
   - **The `consensus` <- `translator[0]` derivation is no longer reachable
@@ -1419,6 +1439,43 @@ so. The per-block walk reads the RAW file (a bare-dict block is the legacy
 shape) and the job set comes from `config.PROVIDER_JOBS` +
 `config.CONSENSUS_PREFIX`, not a frozen list, so the report stays honest across
 schema additions. Idempotent by construction: it reads, reports, writes nothing.
+
+`v021` (DESCRIPTION: `the character voice sheet: create characters.json, ship
+character_extract.md and consensus_characters.md, and drop an inherited
+providers.characters block so the job follows glossary`) introduces the
+project-owned `characters.json` (§ characters.json), the `characters` provider
+job, and the two prompts above. Creating the file when missing is the
+migration trigger in AGENTS.md; an existing file is NEVER touched, because it
+may hold a human's edits and this step has no opinion about them.
+
+The config rewrite is the subtle half. `characters` joins `PROVIDER_JOBS` in
+the same release, and seven earlier steps (v001-v004, v007, v008, v011) call
+`common.materialize_config`, which folds the CURRENT normalized provider set
+into config.json. A project walking the whole chain in one pass therefore
+arrives at v021 carrying a `providers.characters` block it never authored,
+equal to the glossary block it was inherited from. v016 cannot remove it: that
+step strips default-valued KEYS and the retired endpoint but keeps the block,
+and a normalized block carrying a real `base_url` and `model` is not
+default-valued. Left in place it would freeze the job's models while
+`providers.glossary` moved on. So v021 **DELETES** the key when its blocks
+are exactly equal to the raw `providers.glossary` blocks (or
+`providers.translator` when glossary is absent). Deletion, not a rewrite: only
+removing the key restores the inheritance, and rewriting an already-equal
+block is a no-op that leaves the job frozen. Both sides are normalized to
+block lists first, so the legacy bare-dict shape compares correctly; block
+order matters, key order within a block does not. A block differing in any
+value was authored and is left alone.
+
+**Deliberate invariant change:** after a full chain walk a migrated project no
+longer names EVERY provider job on disk, because the one job that inherits
+another job is deliberately absent. `tests/test_migrate.py` checks 1i, 1j2 and
+9l exempt `characters` for that reason; 9b calls v007 directly, so v021 never
+runs in that chain and it needs no exemption.
+
+The three new DEFAULTS keys are deliberately NOT materialized: they resolve
+through layer 0, and leaving them on disk at their default value is what check
+1f refuses. Idempotent: the second run finds the file present and the key gone,
+writes nothing, and reports only what it found.
 
 `v018` (DESCRIPTION: `record the `verify` provider job added for `translate verify`
 (report-only: it inherits the translator's blocks until authored; config.json is not
@@ -2743,9 +2800,11 @@ after filling — typos fail fast.
 | `glossary_verify.md` | `verify` model tier (stage 2; one term per call, batched by term) | `source_lang target_lang term contexts context_count hit_count` |
 | `notes_review.md` | `review notes` model tier | `source_lang target_lang entries` |
 | `style_profile.md` | `--style auto` init / `profile` (legacy) | `source_lang target_lang sample_text` |
+| `character_extract.md` | per-chapter character-sheet extraction (the CHARACTER_UPDATE stage) | `source_lang target_lang chapter_title known_characters source_lines translation_lines max_character_updates` |
 | `consensus.md` | arbitration for a job with no `consensus_<job>.md` in either layer | `task_prompt candidates_section` |
 | `consensus_translator.md` | arbitration for a `translator` fan-out | `task_prompt candidates_section` |
 | `consensus_patch.md` | arbitration for a PATCH call's `translator` fan-out (named by the call's `arbitration`, not by a job) | `task_prompt candidates_section` |
+| `consensus_characters.md` | arbitration for a `characters` fan-out | `task_prompt candidates_section` |
 | `consensus_glossary.md` | arbitration for a `glossary` fan-out | `task_prompt candidates_section` |
 | `consensus_reviewer.md` | arbitration for a `reviewer` fan-out | `task_prompt candidates_section` |
 | `consensus_annotator.md` | arbitration for an `annotator` fan-out | `task_prompt candidates_section` |

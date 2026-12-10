@@ -1,9 +1,15 @@
 {
+  "character_extract.md": [
+    "d4a0387b3847283b90297d6cd3ca783c2462d6265b2ac015029b9af8e49275f0"
+  ],
   "consensus.md": [
     "f9c95691e5f60b88c00076405b6cd7bd38c5d90e8acb80265d58cbef84473778"
   ],
   "consensus_annotator.md": [
     "b0805cf4c59e1ed37a960fb3eb5e965d4067318f5a29b717953563d1d47bf41e"
+  ],
+  "consensus_characters.md": [
+    "60143ccf382d3eaa08fa32ef4a314b732f558d588c8e2ece5827e07735ecd4a1"
   ],
   "consensus_glossary.md": [
     "2b1587f86cfe180339dff4b4d1ba4a58dc90df0c8e5816adeb344058e8ad3e6b"

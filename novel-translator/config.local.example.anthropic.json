@@ -28,6 +28,20 @@
         }
       }
     },
+    "characters": {
+      "base_url": "https://api.minimax.io/anthropic",
+      "model": "MiniMax-M3",
+      "api_key_env": "MINIMAX_API_KEY",
+      "temperature": 0.6,
+      "top_p": 0.95,
+      "max_tokens": 256000,
+      "protocol": "anthropic",
+      "extra_body": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    },
     "reviewer": {
       "base_url": "https://api.minimax.io/anthropic",
       "model": "MiniMax-M3",

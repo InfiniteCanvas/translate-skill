@@ -17,10 +17,13 @@ recognize the value in an existing project's config.json and strip it."""
 import json
 from pathlib import Path
 
-PROVIDER_JOBS = ("translator", "glossary", "reviewer", "annotator", "recap", "profile", "verify", "consensus")
+PROVIDER_JOBS = ("translator", "glossary", "reviewer", "annotator", "recap", "profile", "verify", "characters", "consensus")
 
 CONSENSUS_PREFIX = "consensus_"
 CONSENSUS_JOBS = tuple(j for j in PROVIDER_JOBS if j != "consensus")
+
+JOB_INHERITANCE = {"characters": "glossary"}
+ARBITRATOR_INHERITANCE = {"characters": "glossary"}
 
 PROTOCOLS = ("openai", "anthropic")
 
@@ -33,6 +36,9 @@ DEFAULTS: dict = {
     "tn_keep_low_confidence": False,
     "max_attempts": 3,
     "contextual_glossary_cap": 200,
+    "contextual_characters_cap": 30,
+    "characters_enabled": True,
+    "max_character_updates": 15,
     "context_prev_chapters": 1,
     "context_next_chapters": 1,
     "max_new_terms_per_chapter": 15,
@@ -94,6 +100,7 @@ LOCAL_CONFIG_FORBIDDEN = ("version",)
 PROVIDER_DEFAULTS: dict[str, dict] = {
     "translator": {"model": None, "temperature": 0.7, "top_p": 1.0, "max_tokens": DEFAULT_MAX_TOKENS, "thinking": False},
     "glossary": {"model": None, "temperature": 0.2, "max_tokens": DEFAULT_MAX_TOKENS, "thinking": False},
+    "characters": {"model": None, "temperature": 0.2, "max_tokens": DEFAULT_MAX_TOKENS, "thinking": False},
     "reviewer": {"model": None, "temperature": 0.0, "max_tokens": DEFAULT_MAX_TOKENS, "thinking": False},
     "annotator": {"model": None, "temperature": 0.2, "max_tokens": DEFAULT_MAX_TOKENS, "thinking": False},
     "recap": {"model": None, "temperature": 0.2, "max_tokens": DEFAULT_MAX_TOKENS, "thinking": False},
@@ -209,7 +216,9 @@ def _normalize_providers(providers: dict, require_base_url: bool = True) -> dict
     (lib/consensus.py) runs one model per block. A bare dict is the legacy
     single-block shape and normalizes to a one-element list, so
     pre-consensus config.json files load unchanged. A missing non-translator
-    job inherits the translator's whole list, but only its authored keys:
+    job inherits the translator's whole list (except `characters`, which
+    inherits the GLOSSARY job's blocks, falling back to the translator only
+    when glossary is unauthored too), but only its authored keys:
     each element merges onto PROVIDER_DEFAULTS[job], so a single-model
     project keeps every job on its model while each job's own sampling
     defaults (temperature et al.) still apply. The consensus job never
@@ -237,6 +246,10 @@ def _normalize_providers(providers: dict, require_base_url: bool = True) -> dict
             if authored is None:
                 if job == "consensus":
                     authored = [translator[0]] if translator else None
+                elif job in JOB_INHERITANCE:
+                    authored = _provider_blocks(providers, JOB_INHERITANCE[job])
+                    if authored is None:
+                        authored = translator
                 else:
                     authored = translator
         if authored is None:
@@ -278,9 +291,11 @@ def _require_consensus_when_fanning_out(providers: dict,
     Authorship is read from the RAW `providers`, never from `normalized`: the
     loop above materializes `consensus` for every config, so the normalized dict
     cannot distinguish "you wrote this" from "I filled this in for you". The
-    fan-out set IS read from `normalized`, because omitted jobs inherit the
-    translator's whole array -- a two-block translator means every
-    CONSENSUS_JOBS member fans out, and the message must name all of them.
+    fan-out set IS read from `normalized`: the message names every
+    CONSENSUS_JOBS member THAT FANS OUT. Omitted jobs inherit the
+    translator's whole array, except `characters`, which follows glossary's
+    width -- so a two-block translator with a single-block glossary leaves
+    characters single-block, and it is named only when glossary fans out.
 
     Mutates nothing; raises ValueError, which load_config already surfaces as
     `[FAIL] cannot read config.json: ...` (exit 2) -- so this both refuses the
@@ -682,6 +697,8 @@ def consensus_provider(cfg: dict, job: str) -> dict:
     """
     blocks = _provider_blocks(cfg["providers"], CONSENSUS_PREFIX + job)
     if not blocks:
+        if job in ARBITRATOR_INHERITANCE:
+            return consensus_provider(cfg, ARBITRATOR_INHERITANCE[job])
         return provider(cfg, "consensus")
     merged = dict(PROVIDER_DEFAULTS["consensus"])
     merged.update(provider(cfg, "consensus"))

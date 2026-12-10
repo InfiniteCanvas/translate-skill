@@ -551,6 +551,76 @@ def case_per_job_consensus() -> None:
               f"got {cfg['providers']['consensus_translator']!r}")
 
 
+def case_characters_inheritance() -> None:
+    """The characters job inherits the GLOSSARY job's blocks (not the
+    translator's), its arbitrator follows consensus_glossary then the global,
+    an authored block wins, and its defaults equal glossary's key-for-key --
+    the equality v021's inherited-block deletion depends on."""
+    check("j1 defaults: characters PROVIDER_DEFAULTS equal glossary's key-for-key",
+          config.PROVIDER_DEFAULTS["characters"] == config.PROVIDER_DEFAULTS["glossary"],
+          f"characters={config.PROVIDER_DEFAULTS['characters']!r} "
+          f"glossary={config.PROVIDER_DEFAULTS['glossary']!r}")
+    check("j2 registry: characters immediately precedes consensus and is a fan-out job",
+          config.PROVIDER_JOBS[-1] == "consensus"
+          and "characters" in config.CONSENSUS_JOBS
+          and config.PROVIDER_JOBS.index("characters")
+          == config.PROVIDER_JOBS.index("consensus") - 1,
+          f"jobs={config.PROVIDER_JOBS}")
+    norm = config._normalize_providers({
+        "translator": [{"base_url": MINE, "model": "trans"}],
+        "glossary": [{"base_url": OTHER, "model": "gloss"}],
+        "consensus": [{"base_url": MINE, "model": "arb"}],
+    })
+    check("j3 inheritance: an unauthored characters takes the GLOSSARY block, not the translator's",
+          norm["characters"][0]["base_url"] == OTHER
+          and norm["characters"][0]["model"] == "gloss",
+          f"characters={norm['characters']!r}")
+    check("j4 inheritance: characters fan-out width follows glossary",
+          len(norm["characters"]) == len(norm["glossary"]),
+          f"characters={norm['characters']!r} glossary={norm['glossary']!r}")
+    authored = config._normalize_providers({
+        "translator": [{"base_url": MINE, "model": "trans"}],
+        "glossary": [{"base_url": OTHER, "model": "gloss"}],
+        "characters": [{"base_url": MINE, "model": "chosen"}],
+        "consensus": [{"base_url": MINE, "model": "arb"}],
+    })
+    check("j5 authored: an authored providers.characters wins over glossary",
+          authored["characters"][0]["model"] == "chosen",
+          f"characters={authored['characters']!r}")
+    no_glossary = config._normalize_providers({
+        "translator": [{"base_url": MINE, "model": "trans"}],
+        "consensus": [{"base_url": MINE, "model": "arb"}],
+    })
+    check("j6 fallback: with glossary unauthored, characters follows the translator",
+          no_glossary["characters"][0]["model"] == "trans",
+          f"characters={no_glossary['characters']!r}")
+    cfg = {"providers": config._normalize_providers({
+        "translator": [{"base_url": MINE, "model": "trans"}],
+        "glossary": [{"base_url": OTHER, "model": "gloss"}],
+        "consensus": [{"base_url": MINE, "model": "global-arb"}],
+    })}
+    check("j7 arbitrator: an unauthored characters arbitrator resolves to the global consensus block object itself",
+          config.consensus_provider(cfg, "characters") is cfg["providers"]["consensus"][0],
+          f"got={config.consensus_provider(cfg, 'characters')!r}")
+    layered = config._normalize_providers({
+        "translator": [{"base_url": MINE, "model": "trans"}],
+        "consensus": [{"base_url": MINE, "model": "global-arb"}],
+        "consensus_glossary": [{"model": "gloss-arb"}],
+    })
+    check("j8 arbitrator: characters follows consensus_glossary before the global",
+          config.consensus_provider({"providers": layered}, "characters")["model"] == "gloss-arb",
+          f"got={config.consensus_provider({'providers': layered}, 'characters')!r}")
+    own = config._normalize_providers({
+        "translator": [{"base_url": MINE, "model": "trans"}],
+        "consensus": [{"base_url": MINE, "model": "global-arb"}],
+        "consensus_glossary": [{"model": "gloss-arb"}],
+        "consensus_characters": [{"model": "char-arb"}],
+    })
+    check("j9 arbitrator: an authored consensus_characters wins",
+          config.consensus_provider({"providers": own}, "characters")["model"] == "char-arb",
+          f"got={config.consensus_provider({'providers': own}, 'characters')!r}")
+
+
 def main() -> int:
     if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -565,6 +635,7 @@ def main() -> int:
     case_dict_tolerance()
     case_load_config()
     case_per_job_consensus()
+    case_characters_inheritance()
 
     print(f"\n{PASSED} passed, {len(FAILED)} failed")
     if FAILED:

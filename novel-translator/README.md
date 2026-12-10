@@ -66,20 +66,21 @@ through uv automatically):
            --title "<original title>" --author "<author>" \
            --source-url "<url>" --source-lang zh --target-lang en
 
-   This writes `config.json`, `novel_info.json`, an empty `glossary.json`
-   and `tn_history.json`, creates an empty `templates/` that overlays the
+   This writes `config.json`, `novel_info.json`, an empty `glossary.json`,
+   `characters.json` and `tn_history.json` (on a fresh init or under `--force`),
+   creates an empty `templates/` that overlays the
    skill's own prompt templates (nothing is copied in — drop a file there to
    override one), copies a style guide to `style.md`, seeds the glossary from
    any matching asset catalogues, and prepares a cover (scraped from the
    source URL or generated; `--cover-url URL` points at a cover image
    directly). `init` refuses to overwrite an existing `config.json`;
-   `--force` reinitializes, resetting `glossary.json` and
-   `tn_history.json` to empty and deleting `story_state.json` (the
+   `--force` reinitializes, resetting `glossary.json`, `characters.json`
+   and `tn_history.json` to empty and deleting `story_state.json` (the
    per-chapter `notes/` sidecars survive with their translated chapters).
-   Only `--force` resets those three files: re-running `init` without it
+   Only `--force` resets those four files: re-running `init` without it
    on a directory whose `config.json` was deleted preserves them and
-   prints `[init] preserving existing glossary.json, tn_history.json, and
-   story_state.json (pass --force to reset)`.
+   prints `[init] preserving existing glossary.json, characters.json,
+   tn_history.json, and story_state.json (pass --force to reset)`.
    Init also turns the project directory
    into a git repository (with a project-local git identity -- nothing
    global is touched), and every following action is committed with a
@@ -123,7 +124,10 @@ through uv automatically):
    `story_state.json` and the per-chapter artifacts with it) and never touches
    `glossary.json`,
    `tn_history.json`, or `story_state.json` -- that reset is
-   `init --force`'s job. Extra chapters (a retired letter suffix,
+   `init --force`'s job. Step v021 creates an empty `characters.json` when the
+   project has none (an existing one is left untouched) and drops a
+   `providers.characters` block that only mirrors `providers.glossary`, so the
+   characters job follows glossary again. Extra chapters (a retired letter suffix,
    `Chapter_0042a.md`) are deliberately left alone: `migrate` prints a `[warn]`
    naming each one and asks you to give it its own chapter number, checking
    against the table of contents — the mechanical rename would collide with a
@@ -870,7 +874,10 @@ to exit`; details land in
 ## Tuning (config.json)
 
 - `providers` -- endpoint and model per job: `translator`, `glossary`,
-  `reviewer`, `annotator`, `recap`, `profile`, `consensus`. The `recap` job
+  `reviewer`, `annotator`, `recap`, `profile`, `characters`,
+  `consensus`. The `characters` job extracts the per-chapter character sheet
+  and, unlike every other job, inherits the GLOSSARY job's blocks when
+  unauthored. The `recap` job
   generates the rolling story-so-far recap (one cheap call per translated
   chapter; a small model is a good fit). Each job's value is an array of
   provider blocks (a bare block object is the legacy single-model shape
@@ -1012,8 +1019,9 @@ to exit`; details land in
   block below 8192 cannot be packed into at all and warns; a
   single line too big for even that fails fast with
   feedback to split or shorten it), `style_sample_chapters` / `style_sample_chars`
-  (only used by `--style auto`), `contextual_glossary_cap`, and
-  `context_prev_chapters` / `context_next_chapters` (default 1 / 1; 0 = off) —
+  (only used by `--style auto`), `contextual_glossary_cap`,
+  `contextual_characters_cap` (default 30 — cap on the injected
+  `[Character Voices]` block), and `context_prev_chapters` / `context_next_chapters` (default 1 / 1; 0 = off) —
   how many neighboring chapters in manifest order ride the TRANSLATE and
   FAITH prompts as `[Reference Chapters]` (source body, plus the translated
   body whenever one exists) so the model sees the prose at the chapter seam
@@ -1051,6 +1059,11 @@ to exit`; details land in
   deferred until the translation passes the faithfulness gate) while
   kept signals go to the faithfulness reviewer; set false to disable the
   retirement.
+- `characters_enabled` (default true) -- the per-chapter character voice
+  sheet: a contextual `[Character Voices]` block in the TRANSLATE/PATCH/FAITH
+  prompts plus one advisory extraction call after the chapter is accepted;
+  set false to disable it entirely (no CHARACTER_UPDATE stage, no characters
+  call, no block, and `characters.json` is never read).
 - `git_commits` (default true) -- commit every mutating action to the
   project's git repo (created by `init`, backfilled by migrate v003); set
   false to keep a project un-versioned.
@@ -1059,6 +1072,8 @@ to exit`; details land in
   `glossary search --max-distance`.
 - `max_new_terms_per_chapter` (default 15) -- cap on new glossary terms
   proposed per chapter.
+- `max_character_updates` (default 15) -- cap on character-sheet rows one
+  chapter's extraction may apply; a row beyond it is skipped with a reason.
 - `min_term_occurrences` (default 3) -- minimum novel-wide occurrences
   for glossary expansion to add a brand-new term (0 disables the gate);
   also the default threshold for `glossary count`.

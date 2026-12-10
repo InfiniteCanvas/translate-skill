@@ -181,7 +181,36 @@ RUN 3: 72 passed, 0 failed (72 script(s), 3680 check(s))  GATE_EXIT_3=0
 
 ## D2 — P2 job, init, migration, templates
 
-(pending)
+Three lenses dispatched on `minimax/MiniMax-M3` (effort on), read-only, auditing the EXECUTED P2 code against the pinned §0 goal: **goal-conformance**, **correctness-and-security**, **conventions-and-docs**. The latter two died mid-read on a transient `net::ERR_HTTP2_PING_FAILED` (transport, not quota) and were retried successfully; all three landed. Both correctness and goal lenses verified behaviour by LIVE PROBES in temp dirs (migration chain walk, config resolution, init matrix), not by reading the gate output.
+
+**Gate evidence.** Pre-fix: THREE consecutive full runs `72 passed, 0 failed (72 script(s), 3698 check(s))`, exit 0 each (race guard). Post-fix changed suites: `test_init_reset` 28, `test_migrate` 261, `test_provider_arrays` 61, `test_verify` 111 — all exit 0 (+25 checks). Post-fix full gate ×2: `72 passed, 0 failed (72 script(s), 3723 check(s))`, exit 0 each. Isolation `--verify` at the commit boundary: `[ok] main tree uncontaminated (HEAD 69caa91bdc52, source 0 pre-existing)`, exit 0.
+
+**Verified clean by execution (no defect):** v021 bare-dict/list normalization, block-order-sensitive equality, parent selection (glossary else translator), authored-differing blocks kept, dry-run writes nothing, idempotent second run, invalid/array/list-providers configs left byte-identical, sibling keys + unicode survive, rewritten config still loads; full v001→v021 chain walk drops `providers.characters`, creates the empty sheet, ships both templates, leaves no DEFAULTS-at-default on disk, re-resolves characters==glossary; `PROVIDER_DEFAULTS["characters"]==["glossary"]` key-for-key; characters immediately precedes consensus; inheritance crosses overlay layers (normalized on the MERGED providers); arbitrator chain consensus_characters→consensus_glossary→global (identity preserved); consensus single-block refusal, protocol check, base-url requirement all fire; init create/preserve/force-reset/re-init-guard matrix; `--api-base` authors every job except characters; both templates' placeholder sets exact, no banned routing token, final line `"updates"`; `.history.json` sha256 recomputed and matching, append-only.
+
+### Findings and dispositions (11 distinct; 4 medium, 7 low; no high)
+
+| # | Lens | Finding | Sev | Disposition |
+|---|---|---|---|---|
+| C1 | conventions | `config.py` `_normalize_providers` + `_require_consensus_when_fanning_out` docstrings still state the old translator-inheritance / name-all rule | med | FIXED — both name the characters→glossary exception and "every member THAT FANS OUT" |
+| C2/F4 | conventions+correctness | `file-formats.md` + `EXAMPLES.md` fan-out refusal rule overbroad / self-contradictory | med | FIXED — restated as "that fans out"; characters follows glossary's width; redundant clause dropped |
+| C3 | conventions | `test_init_reset.py` module docstring quotes the old marker + three-file set | med | FIXED — docstrings updated to four files; fixture/snapshot/cases now byte-verify `characters.json` (1j/2h/3i) |
+| C4 | conventions | README Tuning list omits the three new DEFAULTS keys (off switch undiscoverable) | med | FIXED — `characters_enabled`, `contextual_characters_cap`, `max_character_updates` added |
+| G1 | goal | `{{max_character_updates}}` has no supplier in §8.4's stage context — extraction would silently never run | med | FIXED — plan §8.4/§8.5 amended to supply it like `max_terms`; P3 implements + a fillability test |
+| G2 | goal | condition 7's provider rule + the defaults equality v021 depends on are untested | med | FIXED — `case_characters_inheritance` j1–j9 in `test_provider_arrays.py` |
+| C5 | conventions | README migrate narrative silent on v021 | low | FIXED — v021 sentence added |
+| C6 | conventions | `--api-base` providers console marker unpinned | low | FIXED — `PROVIDERS_LINE` constant + check 3j |
+| C7 | conventions | `case_22_v021` lacks the suite's uniform docstring | low | FIXED — docstring added |
+| F1 | correctness | v021 report overclaims "so the job follows glossary again" — a layer-1 overlay authoring a DIFFERING characters block is exposed by the deletion | med | FIXED — report trimmed to the fact of the deletion; overlay edge documented in the docstring. The re-point itself is correct overlay resolution (authored wins), accepted |
+| F2 | correctness | v021 config rewrite non-atomic | low | FIXED — `project.atomic_write_text` |
+| F5 | correctness | shipped examples pin characters in layer 1; routing row silent | low | FIXED — routing-row clause (delete the key to restore inheritance) |
+| F6 | correctness | `case_22_v021` never asserts the rewritten config loads / unreadable+non-dict untouched / siblings survive | low | FIXED — checks 22m–22p (behaviour was already correct by probe) |
+| G3 | goal | `consensus_characters.md` placeholder contract unpinned | low | FIXED — `test_verify.py` i5-{job} loops every CONSENSUS_JOBS member, asserts EXACTLY the two placeholders |
+| G4 | goal | "init creates characters.json" sentence unqualified | low | FIXED — SKILL + README "(on a fresh init or under --force)" |
+| F3 | correctness | a FUTURE materializing migration recreates `providers.characters`, refreezing the job | low | ACCEPTED — recorded limitation: v021 is the current head and strips last, so the shipped chain is correct. Recommend excluding JOB_INHERITANCE jobs from `common.materialize_config` as future work (would reverse the §7.1 refutation's mechanism, so out of P2 scope) |
+
+**Isolation heads-up (goal lens):** the main tree carries a modified `plan_…1b.md`, the untracked ledger, and an untracked `example/` translation project (its own git repo). These are at the repo ROOT, outside `check_isolation.py`'s watched scope (`novel-translator/` + `tests/`); `--verify` is re-run at the merge boundary to confirm.
+
+**D2 closed.** Post-fix gate ×2 green (3723 checks) and isolation verified; P2 lands on `scratch/character-voice-sheet`.
 
 ## D3 — P3 pipeline (whole-branch round)
 

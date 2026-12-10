@@ -1,16 +1,16 @@
 """Tests for cmd_init's model-grown state handling (reset only under --force).
 
-H3 contract: init's unconditional wipe of glossary.json, tn_history.json,
-and story_state.json destroyed a recovery-init's reason to exist -- a
+H3 contract: init's unconditional wipe of glossary.json, characters.json,
+tn_history.json, and story_state.json destroyed a recovery-init's reason to exist -- a
 deleted config.json re-initialized WITHOUT --force must leave the
 model-grown state byte-identical and say so
 ("[init] preserving existing ... (pass --force to reset)"), skipping both
-the reset and the "[init] initialized glossary.json and tn_history.json"
+the reset and the "[init] initialized glossary.json, characters.json and tn_history.json"
 line. Only --force resets, announcing the loss with the best-effort term
 count. A fresh directory (no state files) inits silently either way.
 
 Case 1 drives the recovery-init without --force (config.json deleted,
-all three state files present); case 2 re-runs the same fixture with
+all four state files present); case 2 re-runs the same fixture with
 --force and pins the reset; case 3 pins the fresh-directory path with
 and without --force. state files are compared by bytes, so a partial
 rewrite can never pass.
@@ -64,12 +64,23 @@ STORY_STATE = json.dumps(
     {"last_recap_chapter": 2, "recap": "林凡觉醒灵根。"},
     ensure_ascii=False, indent=2,
 ) + "\n"
+CHARACTERS_1 = json.dumps(
+    {"version": 1, "characters": [
+        {"source": "林凡", "aliases": ["凡哥"], "name": "Lin Fan",
+         "pronouns": "he/him", "voice": "terse", "address_forms": {},
+         "first_seen_chapter": "CHAPTER_0001.md",
+         "last_updated_chapter": "CHAPTER_0001.md"}]},
+    ensure_ascii=False, indent=2,
+) + "\n"
 
-PRESERVE = ("[init] preserving existing glossary.json, tn_history.json, and"
-            " story_state.json (pass --force to reset)")
+PROVIDERS_LINE = ("[init] providers: https://api.example.com/v1 "
+                  "(every job except characters, which follows glossary)")
+
+PRESERVE = ("[init] preserving existing glossary.json, characters.json,"
+            " tn_history.json, and story_state.json (pass --force to reset)")
 RESETTING = ("[init] --force: resetting glossary.json (2 term(s)),"
-             " tn_history.json, and story_state.json")
-INITIALIZED = "[init] initialized glossary.json and tn_history.json"
+             " characters.json, tn_history.json, and story_state.json")
+INITIALIZED = "[init] initialized glossary.json, characters.json and tn_history.json"
 
 
 def check(name: str, cond: bool, detail: str = "") -> None:
@@ -108,11 +119,12 @@ def write_source(root: Path, name: str, text: str) -> None:
 
 
 def make_state_fixture(root: Path) -> None:
-    """A half-dead project: source chapters and the three model-grown
+    """A half-dead project: source chapters and the four model-grown
     state files survive; config.json is gone."""
     write_source(root, "CHAPTER_0001.md", "第一章 灵根初现\n\n林凡睁开双眼。\n")
     write_source(root, "CHAPTER_0002.md", "第二章 青云宗\n\n他踏上修行路。\n")
     (root / "glossary.json").write_text(GLOSSARY_2, encoding="utf-8", newline="\n")
+    (root / "characters.json").write_text(CHARACTERS_1, encoding="utf-8", newline="\n")
     (root / "tn_history.json").write_text(TN_HISTORY, encoding="utf-8", newline="\n")
     (root / "story_state.json").write_text(STORY_STATE, encoding="utf-8", newline="\n")
 
@@ -125,10 +137,12 @@ def run_init(root: Path, force: bool) -> tuple[int, str]:
 
 
 def snapshot(root: Path) -> dict[str, bytes | None]:
-    """Byte contents of the three state files (None when absent)."""
+    """Byte contents of the four state files (None when absent)."""
     return {
         "glossary": (root / "glossary.json").read_bytes()
         if (root / "glossary.json").is_file() else None,
+        "characters": (root / "characters.json").read_bytes()
+        if (root / "characters.json").is_file() else None,
         "tn_history": (root / "tn_history.json").read_bytes()
         if (root / "tn_history.json").is_file() else None,
         "story_state": (root / "story_state.json").read_bytes()
@@ -137,7 +151,7 @@ def snapshot(root: Path) -> dict[str, bytes | None]:
 
 
 def case_1_recovery_init_preserves_state() -> None:
-    """Deleted config.json + init WITHOUT --force: all three model-grown
+    """Deleted config.json + init WITHOUT --force: all four model-grown
     state files survive byte-identical, the preserve line prints, and no
     reset/initialized line does."""
     with tempfile.TemporaryDirectory() as td:
@@ -163,12 +177,14 @@ def case_1_recovery_init_preserves_state() -> None:
               (root / "story_state.json").is_file())
         check("1i recovery init: config.json restored",
               (root / "config.json").is_file())
+        check("1j recovery init: characters.json byte-identical",
+              after["characters"] == before["characters"])
 
 
 def case_2_force_resets_state() -> None:
-    """The same fixture WITH --force: the three files reset (glossary
-    emptied, tn_history '{}', story_state deleted), announced with the
-    term count."""
+    """The same fixture WITH --force: the four files reset (glossary
+    emptied, characters.json emptied, tn_history '{}', story_state deleted),
+    announced with the term count."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         make_state_fixture(root)
@@ -187,6 +203,9 @@ def case_2_force_resets_state() -> None:
         check("2f force init: story_state.json deleted",
               not (root / "story_state.json").exists())
         check("2g force init: no preserve line", PRESERVE not in out)
+        check("2h force init: characters.json reset to the empty sheet",
+              json.loads((root / "characters.json").read_text(encoding="utf-8-sig"))
+              == {"version": 1, "characters": []})
 
 
 def case_3_fresh_init_is_silent() -> None:
@@ -208,6 +227,11 @@ def case_3_fresh_init_is_silent() -> None:
         check("3e fresh init: tn_history.json is '{}'",
               (root / "tn_history.json").read_bytes() == b"{}\n")
         check("3f fresh init: initialized line printed", INITIALIZED in out)
+        check("3i fresh init: characters.json created empty",
+              json.loads((root / "characters.json").read_text(encoding="utf-8-sig"))
+              == {"version": 1, "characters": []})
+        check("3j fresh init: the --api-base providers line names the characters exception",
+              PROVIDERS_LINE in out, f"out={out!r}")
 
         rc2 = None
         with tempfile.TemporaryDirectory() as td2:

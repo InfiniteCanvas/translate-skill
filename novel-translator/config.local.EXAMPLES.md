@@ -367,6 +367,7 @@ So: spend Z.AI credits on judgment, spend MiniMax's pool on volume.
 | `verify` | `glm-5.3` | the whole-book drift scan's semantic verdict; a false confirmation schedules a re-translation |
 | `consensus` | `glm-5.3` | synthesizes every fan-out, so it gets the strongest |
 | `glossary` / `recap` / `profile` | `glm-5.3-flash` | structured extraction and summaries; a cheap model genuinely suffices |
+| `characters` | follows `glossary` | character-sheet extraction inherits the glossary job's blocks unless authored, so it tracks whatever that job uses; author `providers.characters` to point it at a stronger extractor, and `providers.consensus_characters` to arbitrate its fan-out differently. The shipped examples below name `characters` equal to their `glossary` block (the suite requires every job named), so a copied example pins it — delete the key to restore inheritance |
 
 Fan-out is **per job, not translator-only**: any job whose array carries two
 or more blocks runs both models in parallel and merges them through an
@@ -428,7 +429,8 @@ no longer pays flagship prices. `ping` reports each one as
 fans out at all without an authored `providers.consensus` is **refused at load**
 (`[FAIL] cannot read config.json: providers.consensus is required because N
 job(s) fan out ...`, exit 2 — N is every `CONSENSUS_JOBS` member that really
-fans out, 7 as of v018 which added `verify`). With nothing authored, the arbitrator would
+fans out, not a frozen count; `characters` follows glossary's width, so it is
+counted only when glossary fans out). With nothing authored, the arbitrator would
 otherwise be derived from `providers.translator[0]` — its endpoint, model,
 temperature and limits — so in a two-model translator array every merge would
 silently be synthesized by one of the models it is judging. One rule covers it:
@@ -481,8 +483,10 @@ Nothing prevents mixing them on any job — point one job at each:
 ```
 
 Jobs you omit inherit the translator's block, so name every job you want
-pointed somewhere specific. `config.local.example.mixed.json` is this pattern
-written out for all seven jobs.
+pointed somewhere specific — except `characters`, which inherits the GLOSSARY
+job's blocks instead (and falls back to the translator's only when glossary is
+unauthored too). `config.local.example.mixed.json` is this pattern written out
+for every job in `PROVIDER_JOBS`.
 
 ## Related
 

@@ -92,7 +92,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 from lib import config
 import migrations
-from migrations import v002, v004, v005, v006, v007, v008, v010, v011, v012, v013, v014, v015, v016, v017, v018, v019, v020
+from migrations import v002, v004, v005, v006, v007, v008, v010, v011, v012, v013, v014, v015, v016, v017, v018, v019, v020, v021
 import translate
 
 PASSED = 0
@@ -250,15 +250,18 @@ def case_1_v001() -> None:
             check("1h v001: user provider endpoint preserved",
                   disk["providers"]["translator"][0]["base_url"] == "http://mine:9999/v1"
                   and disk["providers"]["translator"][0]["model"] == "m1")
-            check("1i v001: every provider job filled",
-                  sorted(disk["providers"]) == sorted(config.PROVIDER_JOBS),
+            check("1i v001: every provider job filled except characters, which "
+                  "v021 drops so the job inherits glossary instead of freezing it",
+                  sorted(disk["providers"])
+                  == sorted(j for j in config.PROVIDER_JOBS if j != "characters"),
                   f"jobs={sorted(disk['providers'])}")
             check("1j chain: version stamped to the chain head",
                   disk.get("version") == HEAD,
                   f"version={disk.get('version')!r} head={HEAD}")
-            check("1j2 chain: full walk leaves array-shaped providers with consensus",
+            check("1j2 chain: full walk leaves array-shaped providers with consensus "
+                  "(characters absent by v021's design)",
                   all(isinstance(disk["providers"][job], list)
-                      for job in config.PROVIDER_JOBS)
+                      for job in config.PROVIDER_JOBS if job != "characters")
                   and len(disk["providers"]["consensus"]) == 1
                   and disk["providers"]["consensus"][0]["base_url"] == "http://mine:9999/v1",
                   f"consensus={disk['providers'].get('consensus')!r}")
@@ -998,9 +1001,11 @@ def case_9_v007() -> None:
                   and f"applying v{head:03d}" in out and "applying v006" not in out
                   and len([ln for ln in out.splitlines() if ln.startswith("[migrate]")]) == expected_steps,
                   f"code={code} exc={exc!r} out={out}")
-            check(f"9l v007: version stamped to {head} with the recap job materialized",
+            check(f"9l v007: version stamped to {head} with the recap job materialized "
+                  "(characters absent by v021's design)",
                   disk.get("version") == head
-                  and sorted(disk["providers"]) == sorted(config.PROVIDER_JOBS),
+                  and sorted(disk["providers"])
+                  == sorted(j for j in config.PROVIDER_JOBS if j != "characters"),
                   f"version={disk.get('version')!r}")
             check("9m v007: drifted tn_generate.md refreshed byte-equal after one prompt",
                   (full / "templates" / "tn_generate.md").read_bytes()
@@ -1425,9 +1430,9 @@ def case_13_v011() -> None:
               isinstance(v011.DESCRIPTION, str)
               and "\n" not in v011.DESCRIPTION, "")
 
-        check("13k v020 is the chain head",
-              migrations.chain()[-1].VERSION == 20
-              and migrations.current_version() == 20,
+        check("13k v021 is the chain head",
+              migrations.chain()[-1].VERSION == 21
+              and migrations.current_version() == 21,
               f"chain_head={migrations.chain()[-1].VERSION} "
               f"current={migrations.current_version()}")
 
@@ -1460,6 +1465,12 @@ def case_13_v011() -> None:
         check("13z v020: DESCRIPTION is one line",
               isinstance(v020.DESCRIPTION, str)
               and "\n" not in v020.DESCRIPTION, "")
+        check("13aa v021: VERSION matches the filename", v021.VERSION == 21, "")
+        check("13ab v021: DESCRIPTION is one line",
+              isinstance(v021.DESCRIPTION, str)
+              and "\n" not in v021.DESCRIPTION, "")
+        check("13ac v021: DESCRIPTION names the config rewrite it performs",
+              "providers.characters" in v021.DESCRIPTION, "")
         check("13v v016: the four steps whose DESCRIPTION claims "
               "materialization still call materialize_config directly",
               all("materialize_config" in inspect.getsource(step)
@@ -2195,6 +2206,167 @@ def case_20b_v020_report() -> None:
                   for ln in lines), f"lines={lines}")
 
 
+def case_22_v021() -> None:
+    """v021.migrate called directly: sheet creation, template sync, the
+    inherited-block deletion (authored/differing/legacy shapes), dry-run,
+    idempotence, and that the rewritten config still loads."""
+    import json as _json
+
+    shipped = Path(__file__).resolve().parent.parent / "novel-translator" / "assets" / "templates"
+
+    def run(cfg: dict | None, root: Path, **kw) -> tuple[Path, list[str]]:
+        proj = root / "proj"
+        proj.mkdir(exist_ok=True)
+        if cfg is not None:
+            (proj / "config.json").write_text(_json.dumps(cfg, indent=2) + "\n",
+                                              encoding="utf-8", newline="\n")
+        return proj, v021.migrate(proj, shipped, **kw)
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        proj, lines = run({"source_lang": "zh", "target_lang": "en", "version": 20}, root)
+        sheet = proj / "characters.json"
+        check("22a v021: creates the empty sheet and says so",
+              sheet.is_file()
+              and _json.loads(sheet.read_text(encoding="utf-8"))
+              == {"version": 1, "characters": []}
+              and any("created characters.json (empty sheet)" in ln and "[ok]" in ln
+                      for ln in lines), f"lines={lines}")
+        check("22b v021: ships both new templates through sync_templates",
+              (proj / "templates" / "character_extract.md").is_file()
+              and (proj / "templates" / "consensus_characters.md").is_file(),
+              f"lines={lines}")
+        check("22c v021: does not materialize the new DEFAULTS keys",
+              not ({"contextual_characters_cap", "characters_enabled",
+                    "max_character_updates"}
+                   & set(_json.loads((proj / "config.json").read_text(encoding="utf-8")))),
+              "a DEFAULTS key was left on disk")
+        before = sheet.read_bytes()
+        _proj, lines2 = run({"source_lang": "zh", "target_lang": "en", "version": 20}, root)
+        check("22d v021: an existing sheet is left byte-identical and reported as kept",
+              sheet.read_bytes() == before
+              and any("already exists" in ln for ln in lines2), f"lines={lines2}")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        proj, lines = run({"version": 20}, root, dry_run=True)
+        check("22e v021: dry_run reports the creation and writes nothing",
+              not (proj / "characters.json").exists()
+              and any("created characters.json" in ln for ln in lines),
+              f"lines={lines}")
+
+    block = {"base_url": "http://mine:9999/v1", "model": "m1"}
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        proj, lines = run({"version": 20, "providers": {
+            "translator": dict(block), "glossary": dict(block),
+            "characters": dict(block)}}, root)
+        disk = _json.loads((proj / "config.json").read_text(encoding="utf-8"))
+        check("22f v021: drops a characters block exactly equal to glossary",
+              "characters" not in disk["providers"]
+              and any("dropped providers.characters" in ln for ln in lines),
+              f"providers={sorted(disk['providers'])} lines={lines}")
+        check("22g v021: the parent block it mirrored is untouched",
+              disk["providers"]["glossary"] == [block]
+              or disk["providers"]["glossary"] == block,
+              f"glossary={disk['providers']['glossary']!r}")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        proj, lines = run({"version": 20, "providers": {
+            "translator": dict(block), "characters": dict(block)}}, root)
+        disk = _json.loads((proj / "config.json").read_text(encoding="utf-8"))
+        check("22h v021: with no glossary key it compares against translator",
+              "characters" not in disk["providers"]
+              and any("providers.translator" in ln for ln in lines), f"lines={lines}")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        proj, lines = run({"version": 20, "providers": {
+            "glossary": dict(block),
+            "characters": {"base_url": "http://mine:9999/v1", "model": "chosen"}}}, root)
+        disk = _json.loads((proj / "config.json").read_text(encoding="utf-8"))
+        check("22i v021: an authored block that differs in any value is kept",
+              disk["providers"]["characters"]["model"] == "chosen"
+              and not any("dropped providers.characters" in ln for ln in lines),
+              f"lines={lines}")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        proj, lines = run({"version": 20, "providers": {
+            "glossary": [dict(block)], "characters": dict(block)}}, root)
+        disk = _json.loads((proj / "config.json").read_text(encoding="utf-8"))
+        check("22j v021: the legacy bare-dict shape compares equal to a one-block array",
+              "characters" not in disk["providers"], f"lines={lines}")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        proj, lines = run({"version": 20, "providers": {
+            "glossary": dict(block), "characters": dict(block)}}, root, dry_run=True)
+        disk = _json.loads((proj / "config.json").read_text(encoding="utf-8"))
+        check("22k v021: dry_run reports the drop without rewriting",
+              "characters" in disk["providers"]
+              and any("dropped providers.characters" in ln for ln in lines),
+              f"lines={lines}")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        proj, _ = run({"version": 20, "providers": {
+            "glossary": dict(block), "characters": dict(block)}}, root)
+        snap = {p.name: p.read_bytes() for p in proj.rglob("*") if p.is_file()}
+        _p = v021.migrate(proj, shipped)
+        after = {p.name: p.read_bytes() for p in proj.rglob("*") if p.is_file()}
+        check("22l v021: a second call writes nothing",
+              snap == after and any("already exists" in ln for ln in _p),
+              f"lines={_p}")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        proj, _ = run({"version": 20, "source_lang": "zh", "target_lang": "en",
+                       "providers": {"translator": dict(block),
+                                     "glossary": dict(block),
+                                     "characters": dict(block)}}, root)
+        cfg = config.load_config(proj)
+        check("22m v021: the rewritten config still loads and characters follows glossary",
+              config.provider_list(cfg, "characters") == config.provider_list(cfg, "glossary"),
+              f"characters={config.provider_list(cfg, 'characters')!r}")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        proj = root / "proj"
+        proj.mkdir()
+        (proj / "config.json").write_text("{not valid json", encoding="utf-8", newline="\n")
+        before = (proj / "config.json").read_bytes()
+        lines = v021.migrate(proj, shipped)
+        check("22n v021: an unreadable config.json is left byte-identical",
+              (proj / "config.json").read_bytes() == before
+              and not any("dropped providers.characters" in ln for ln in lines),
+              f"lines={lines}")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        proj = root / "proj"
+        proj.mkdir()
+        (proj / "config.json").write_text("[1, 2, 3]\n", encoding="utf-8", newline="\n")
+        before = (proj / "config.json").read_bytes()
+        v021.migrate(proj, shipped)
+        check("22o v021: a non-object config.json is left byte-identical",
+              (proj / "config.json").read_bytes() == before)
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        proj, _ = run({"version": 20, "source_lang": "zh", "target_lang": "en",
+                       "novel_title": "测试小说",
+                       "providers": {"glossary": dict(block),
+                                     "characters": dict(block)}}, root)
+        disk = _json.loads((proj / "config.json").read_text(encoding="utf-8"))
+        check("22p v021: sibling keys and non-ASCII values survive the rewrite",
+              disk.get("novel_title") == "测试小说"
+              and disk.get("source_lang") == "zh"
+              and "characters" not in disk["providers"],
+              f"disk={disk!r}")
+
+
 def case_20_v018() -> None:
     """v018.migrate called directly: report-only for CONFIG, but NOT a no-op.
 
@@ -2424,6 +2596,7 @@ def main() -> int:
     case_20_v018()
     case_20b_v020_report()
     case_21_v019()
+    case_22_v021()
 
     print(f"\n{PASSED} passed, {len(FAILED)} failed")
     if FAILED:
