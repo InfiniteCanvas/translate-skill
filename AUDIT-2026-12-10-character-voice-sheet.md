@@ -50,7 +50,20 @@ Six lenses dispatched on `minimax/MiniMax-M3` (effort on), read-only, no gate ru
 
 ### Delta re-audit
 
-The dispositions above are structural (error semantics, a dropped template edit, a changed repo invariant), so the workflow requires a **delta-only** re-audit of what changed — never a second full round. Dispatched after the amendment commit.
+The dispositions above are structural (error semantics, a dropped template edit, a changed repo invariant), so the workflow requires a **delta-only** re-audit of what changed — never a second full round.
+
+**Delta round result** (`vt-auditor`, `minimax/MiniMax-M3`, effort on): 6 findings — 1 high, 3 medium, 2 low. All six applied to the plan; the auditor cleared D1's precedence, D3's TypeError closure, D4's catch sufficiency, D5's byte-identity, D6's decidability, D10 and D13's cap interaction, and swept every other provider-key assertion in the suite as raw-vs-resolved.
+
+| # | Finding | Disposition applied |
+|---|---|---|
+| Δ1 (high) | The D6 sweep missed a THIRD raw-disk full-chain assertion: `test_migrate.py:1001-1004` (check 9l, the v6 fixture) has the identical `sorted(disk["providers"]) == sorted(PROVIDER_JOBS)`. Verified directly. | §8.2 + §10 now exempt **three** checks (1i, 1j2, 9l). `9b` at :937 is a direct v007 call — v021 never runs there — so it needs no change. |
+| Δ2 (med) | The characters call names no arbitration, so `consensus._log_fatal` emits a terminal `fatal` event and a `[FAIL]` line saying "the run stops" — which the new guard then absorbs, leaving the run's own record claiming a stop that never happened. The "caller's to judge" precedent covers only arbitration-named calls. | The call now passes `arbitration="characters"`. Verified at `consensus.py:109` (`consensus_{arbitration or job}.md`) that the SAME template merges and the arbitrator block is still the job's; `_log_fatal` (`:206-210`) then emits `{"fatal": false, "arbitration": ...}`. This is the repo's own sanctioned mechanism, not a workaround. |
+| Δ3 (med) | `save_diff`'s "re-read the file" was undecided between raw and sanitizing, and the two horns are opposite: raw-vs-sanitized comparison mistakes coercion for a manual edit; a sanitizing re-read deletes the user's malformed entries on the next write. | `read` **DROPS, never COERCES** — a kept entry is a verbatim copy of the disk entry, malformed optional fields are left as read and ignored by matcher/renderers. `save_diff` re-reads **RAW**, so dropped entries survive on disk and the disk-wins comparison is verbatim-comparable. |
+| Δ4 (med) | The guidance line named "task 1", which is a pronoun/register check only in `faithfulness.md`; `translation.md`'s item 1 is "Structure Preservation" and `translation_patch.md`'s is "Scope". | The line is now **prompt-agnostic** — no task number, no verdict rule — and obeys the same token ban as the extraction template, since it is shipped text entering all three prompts. |
+| Δ5 (low) | The token ban covered only the extraction template, and `mock_server.py` has no job concept so it cannot route on `job`. | Ban extended to the guidance line; `mock_server.py` documented as the manual review-e2e kit whose balanced-array fallback degrades to the advisory warn path. |
+| Δ6 (low) | Rows beyond `max_character_updates` were dropped with no record. | A capped-out row now contributes a skip reason naming the cap, like any other skipped row. |
+
+**Static phase closed.** One full round + one delta round, as the workflow prescribes. No further static audit; the next evidence is executable.
 
 ### Confirmed by convergence (≥2 lenses) and re-verified by the orchestrator against the code
 
