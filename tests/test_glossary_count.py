@@ -1,6 +1,6 @@
 """Tests for `glossary count` and the GLOSSARY_EXPAND occurrence gate.
 
-The CLI action (translate._cmd_glossary_count) is a read-only significance
+The CLI action (commands.glossary._cmd_glossary_count) is a read-only significance
 check: it counts TERM (+ --variants) occurrences across the discovered
 source chapters via glossary.count_term_in_chapters, prints the header, one
 line per chapter with at least one hit (discover order), a total line, and
@@ -117,7 +117,8 @@ from lib import config, errors, project
 from lib.pipeline import chapter, chat, growth, templates
 from lib.glossary import balance, store as glossary
 import translate
-from translate import CliError
+from lib.commands import glossary as glossary_mod
+from lib.commands.support import CliError
 
 PASSED = 0
 FAILED: list[str] = []
@@ -233,7 +234,7 @@ def case_2_basic_count() -> None:
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), "proj")
         code, out, exc = run_cli(
-            translate._cmd_glossary_count, count_ns("灵石"), proj)
+            glossary_mod._cmd_glossary_count, count_ns("灵石"), proj)
         check("2a basic: exit 0, no error (3 == DEFAULTS threshold)",
               exc is None and code == 0, f"code={code} exc={exc!r}")
         check("2b basic: exact output lines",
@@ -256,7 +257,7 @@ def case_3_variants() -> None:
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), "proj")
         code, out, exc = run_cli(
-            translate._cmd_glossary_count, count_ns("裴小丫", variants="小丫"), proj)
+            glossary_mod._cmd_glossary_count, count_ns("裴小丫", variants="小丫"), proj)
         check("3a variants: exit 0 without double counting the substring",
               exc is None and code == 0, f"code={code} exc={exc!r} out={out!r}")
         check("3b variants: header carries the (+1 variant(s)) note",
@@ -277,7 +278,7 @@ def case_4_chapters_spec() -> None:
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), "proj")
         code, out, exc = run_cli(
-            translate._cmd_glossary_count, count_ns("灵石", chapters="1-2"), proj)
+            glossary_mod._cmd_glossary_count, count_ns("灵石", chapters="1-2"), proj)
         check("4a spec: header shows scanned=2",
               exc is None and "[glossary] count '灵石' across 2 chapter(s)" in out,
               f"exc={exc!r} out={out!r}")
@@ -298,11 +299,11 @@ def case_5_min_override() -> None:
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), "proj")
         code, out, exc = run_cli(
-            translate._cmd_glossary_count, count_ns("裴小丫"), proj)
+            glossary_mod._cmd_glossary_count, count_ns("裴小丫"), proj)
         check("5a min: default threshold 3 -> exit 1",
               exc is None and code == 1, f"code={code} exc={exc!r}")
         code2, out2, exc2 = run_cli(
-            translate._cmd_glossary_count, count_ns("裴小丫", min_=2), proj)
+            glossary_mod._cmd_glossary_count, count_ns("裴小丫", min_=2), proj)
         check("5b min: --min 2 flips the exit to 0",
               exc2 is None and code2 == 0
               and "[ok] '裴小丫' meets the significance threshold (min 2)" in out2,
@@ -315,7 +316,7 @@ def case_6_no_hits() -> None:
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), "proj")
         code, out, exc = run_cli(
-            translate._cmd_glossary_count, count_ns("天外飞仙"), proj)
+            glossary_mod._cmd_glossary_count, count_ns("天外飞仙"), proj)
         check("6a no hits: exit 1", exc is None and code == 1,
               f"code={code} exc={exc!r}")
         check("6b no hits: exact output, no per-chapter lines",
@@ -333,23 +334,23 @@ def case_7_bad_input() -> None:
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), "proj")
         _code, _out, exc = run_cli(
-            translate._cmd_glossary_count, count_ns(""), proj)
+            glossary_mod._cmd_glossary_count, count_ns(""), proj)
         check("7a empty TERM: CliError naming the requirement",
               isinstance(exc, CliError) and "TERM must be non-empty" in str(exc),
               f"exc={exc!r}")
         _code, _out, exc = run_cli(
-            translate._cmd_glossary_count, count_ns("灵石", min_=-1), proj)
+            glossary_mod._cmd_glossary_count, count_ns("灵石", min_=-1), proj)
         check("7b negative --min: CliError (--min must be >= 0)",
               isinstance(exc, CliError) and ">= 0" in str(exc), f"exc={exc!r}")
         _code, _out, exc = run_cli(
-            translate._cmd_glossary_count, count_ns("灵石", chapters="99"), proj)
+            glossary_mod._cmd_glossary_count, count_ns("灵石", chapters="99"), proj)
         check("7c unknown spec: PipelineError (no chapters match 99)",
               isinstance(exc, errors.PipelineError) and "99" in str(exc),
               f"exc={exc!r}")
         write_source(proj, "CHAPTER_0004.md",
                      "---\nchapter_title: [unclosed\n---\n\nbody\n")
         _code, _out, exc = run_cli(
-            translate._cmd_glossary_count, count_ns("灵石"), proj)
+            glossary_mod._cmd_glossary_count, count_ns("灵石"), proj)
         check("7d corrupt chapter: CliError (cannot count - ...)",
               isinstance(exc, CliError) and "cannot count" in str(exc),
               f"exc={exc!r}")
@@ -363,20 +364,20 @@ def case_8_config_threshold() -> None:
         root = Path(td)
         cfg1 = make_project(root, "cfg1", {"min_term_occurrences": 1})
         code, out, exc = run_cli(
-            translate._cmd_glossary_count, count_ns("山谷"), cfg1)
+            glossary_mod._cmd_glossary_count, count_ns("山谷"), cfg1)
         check("8a config: min_term_occurrences 1 -> 1 occurrence exits 0",
               exc is None and code == 0
               and "[ok] '山谷' meets the significance threshold (min 1)" in out,
               f"code={code} exc={exc!r} out={out!r}")
         plain = make_project(root, "plain")
         code2, out2, exc2 = run_cli(
-            translate._cmd_glossary_count, count_ns("山谷"), plain)
+            glossary_mod._cmd_glossary_count, count_ns("山谷"), plain)
         check("8b config: no key -> DEFAULTS 3 -> same term exits 1",
               exc2 is None and code2 == 1
               and "[warn] '山谷' is below the significance threshold: 1 < 3" in out2,
               f"code={code2} exc={exc2!r} out={out2!r}")
         check("8c config: DEFAULTS really carry min_term_occurrences 3",
-              translate.config.DEFAULTS["min_term_occurrences"] == 3)
+              config.DEFAULTS["min_term_occurrences"] == 3)
 
 
 def proposal(src: str, tr: str = "Spirit Term", **extra) -> dict:
@@ -938,7 +939,7 @@ def case_14_set_unit_guide_only_warn() -> None:
         check("14a set: the parser hands cmd_glossary the set shape",
               ns is not None and ns.action == "set" and ns.source == "灵根"
               and ns.category == "unit", f"ns={ns}")
-        code, out, exc = run_cli(translate.cmd_glossary, ns, proj)
+        code, out, exc = run_cli(glossary_mod.cmd_glossary, ns, proj)
         check("14b set unit: exit 0, no error",
               exc is None and code == 0, f"code={code} exc={exc!r}")
         check("14c set unit: the change line then the exact guide-only warn",
@@ -958,7 +959,7 @@ def case_14_set_unit_guide_only_warn() -> None:
         ]})
         ns = parse(["glossary", "set", "--source", "灵根",
                     "--category", "place"])
-        code, out, exc = run_cli(translate.cmd_glossary, ns, proj)
+        code, out, exc = run_cli(glossary_mod.cmd_glossary, ns, proj)
         check("14e set place: exit 0, no warn",
               exc is None and code == 0 and "[warn]" not in out,
               f"code={code} exc={exc!r} out={out!r}")
@@ -971,7 +972,7 @@ def case_14_set_unit_guide_only_warn() -> None:
         ]})
         ns = parse(["glossary", "set", "--source", "空词",
                     "--category", "unit"])
-        code, out, exc = run_cli(translate.cmd_glossary, ns, proj)
+        code, out, exc = run_cli(glossary_mod.cmd_glossary, ns, proj)
         check("14f set unit empty translation: exit 0, no warn",
               exc is None and code == 0 and "[warn]" not in out,
               f"code={code} exc={exc!r} out={out!r}")

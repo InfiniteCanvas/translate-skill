@@ -59,7 +59,7 @@ printed and the case keeps the exit at 0, while the git-independent
 assertions still run (the non-repo commit no-op, and v003's dry-run,
 whose only vcs call is the pure path check is_repo). git output is probed
 via subprocess, CLI stdout captured with contextlib.redirect_stdout, and
-the one piece of module state involved (translate.TEMPLATES_SRC_DIR) is
+the one piece of module state involved (commands.support.TEMPLATES_SRC_DIR) is
 swapped with orig/restore in try/finally -- no unittest.mock. All
 fixtures live in TemporaryDirectory sandboxes; the real skill repo is
 never touched.
@@ -92,6 +92,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import translate
 from lib import config, vcs
+from lib.commands import init as init_mod, support as support_mod
 from migrations import v003
 
 PASSED = 0
@@ -256,7 +257,7 @@ def case_3_cmd_init() -> None:
         ns = translate._build_parser().parse_args(init_argv(proj))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            code = translate.cmd_init(ns, proj)
+            code = init_mod.cmd_init(ns, proj)
         out = buf.getvalue()
         check("3a init: cmd_init exits 0", code == 0, f"code={code} out={out}")
         check("3b init: .git exists", vcs.is_repo(proj))
@@ -281,7 +282,7 @@ def case_3_cmd_init() -> None:
         ns_force = translate._build_parser().parse_args(init_argv(proj, "--force"))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            code2 = translate.cmd_init(ns_force, proj)
+            code2 = init_mod.cmd_init(ns_force, proj)
         rc2, subjects2 = git_log_subjects(proj)
         check("3g init: --force keeps history (reinit commits on top)",
               code2 == 0 and rc2 == 0
@@ -297,7 +298,7 @@ def case_3_cmd_init() -> None:
         ns_force2 = translate._build_parser().parse_args(init_argv(proj, "--force"))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            code3 = translate.cmd_init(ns_force2, proj)
+            code3 = init_mod.cmd_init(ns_force2, proj)
         rc3, subjects3 = git_log_subjects(proj)
         check("3i init: a landing reseed commit carries its own subject",
               code3 == 0 and rc3 == 0
@@ -330,12 +331,12 @@ def case_4_v003_direct() -> None:
                 indent=2) + "\n",
             encoding="utf-8", newline="\n")
 
-        orig_tpl = translate.TEMPLATES_SRC_DIR
-        translate.TEMPLATES_SRC_DIR = src
+        orig_tpl = support_mod.TEMPLATES_SRC_DIR
+        support_mod.TEMPLATES_SRC_DIR = src
         try:
             lines = v003.migrate(proj, src)
         finally:
-            translate.TEMPLATES_SRC_DIR = orig_tpl
+            support_mod.TEMPLATES_SRC_DIR = orig_tpl
         check("4a v003: materialized the config and initialized the repo",
               any(line.startswith("[ok] config: materialized") for line in lines)
               and "[git] initialized repository" in lines, f"lines={lines!r}")

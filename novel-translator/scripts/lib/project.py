@@ -258,7 +258,7 @@ def load_novel_info(project_dir: Path) -> dict:
     or not a JSON object -- the exact semantics every silent consumer needs
     (cmd_sync's backfill defaults, cmd_status's style tier, the pipeline's
     novel background/style resolution, tn_recheck's background frame).
-    translate.py keeps its own STRICT _load_novel_info (raises CliError) for
+    commands/support.py keeps its own STRICT _load_novel_info (raises CliError) for
     cmd_profile/cmd_build_epub, which rewrite or build from the file; do not
     route those through this lenient reader."""
     path = paths(project_dir)["novel_info"]

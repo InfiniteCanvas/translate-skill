@@ -37,7 +37,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from translate import cmd_status
+from lib.commands.status import cmd_status
 
 PASSED = 0
 FAILED: list[str] = []

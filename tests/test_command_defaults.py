@@ -58,6 +58,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import translate
 from lib import config
+from lib.commands import glossary as glossary_mod, review as review_mod, support as support_mod
 from lib.glossary import store as glossary
 from lib.review import glossary as review
 
@@ -179,7 +180,7 @@ def case_2_review_batch_size() -> None:
 
         with swapped(review, "review_glossary", fake_review), \
                 swapped(review, "write_report", fake_write_report):
-            code, out, exc = run_cli(translate.cmd_review, ns(None), cfg5)
+            code, out, exc = run_cli(review_mod.cmd_review, ns(None), cfg5)
             check("2a review: config review_batch_size 5 used when no CLI flag",
                   exc is None and calls == [5] and "up to 5" in out,
                   f"calls={calls} exc={exc!r} out={out!r}")
@@ -187,19 +188,19 @@ def case_2_review_batch_size() -> None:
                   code == 0 and "[ok] glossary review complete" in out
                   and len(writes) == 1, f"code={code} out={out!r}")
 
-            _code, _out, exc = run_cli(translate.cmd_review, ns(7), cli7)
+            _code, _out, exc = run_cli(review_mod.cmd_review, ns(7), cli7)
             check("2c review: CLI --batch-size 7 overrides config 5",
                   exc is None and calls == [5, 7], f"calls={calls} exc={exc!r}")
 
-            _code, _out, exc = run_cli(translate.cmd_review, ns(None), nocfg)
+            _code, _out, exc = run_cli(review_mod.cmd_review, ns(None), nocfg)
             check("2d review: config without the key -> DEFAULTS 40",
                   exc is None and calls == [5, 7, 40]
                   and config.DEFAULTS["review_batch_size"] == 40,
                   f"calls={calls} exc={exc!r}")
 
-            _code, _out, exc = run_cli(translate.cmd_review, ns(None), zero)
+            _code, _out, exc = run_cli(review_mod.cmd_review, ns(None), zero)
             check("2e review: config batch size 0 -> CliError before any model call",
-                  isinstance(exc, translate.CliError)
+                  isinstance(exc, support_mod.CliError)
                   and "positive integer" in str(exc) and calls == [5, 7, 40],
                   f"exc={exc!r} calls={calls}")
 
@@ -227,7 +228,7 @@ def case_3_search_distance() -> None:
 
         with swapped(glossary, "search", fake_search):
             code, out, exc = run_cli(
-                translate._cmd_glossary_search, ns(None), zero)
+                glossary_mod._cmd_glossary_search, ns(None), zero)
             check("3a search: config fuzzy_max_distance 0 used when no CLI flag",
                   exc is None and calls == [0], f"calls={calls} exc={exc!r}")
             check("3b search: fake returned no matches -> exit 1, no-match line",
@@ -235,21 +236,21 @@ def case_3_search_distance() -> None:
                   f"code={code} out={out!r}")
 
             _code, _out, exc = run_cli(
-                translate._cmd_glossary_search, ns(1), zero)
+                glossary_mod._cmd_glossary_search, ns(1), zero)
             check("3c search: CLI --max-distance 1 overrides config 0",
                   exc is None and calls == [0, 1], f"calls={calls} exc={exc!r}")
 
             _code, _out, exc = run_cli(
-                translate._cmd_glossary_search, ns(None), nocfg)
+                glossary_mod._cmd_glossary_search, ns(None), nocfg)
             check("3d search: config without the key -> DEFAULTS 2",
                   exc is None and calls == [0, 1, 2]
                   and config.DEFAULTS["fuzzy_max_distance"] == 2,
                   f"calls={calls} exc={exc!r}")
 
             _code, _out, exc = run_cli(
-                translate._cmd_glossary_search, ns(None), neg)
+                glossary_mod._cmd_glossary_search, ns(None), neg)
             check("3e search: config -1 -> CliError (>= 0), search never called",
-                  isinstance(exc, translate.CliError) and ">= 0" in str(exc)
+                  isinstance(exc, support_mod.CliError) and ">= 0" in str(exc)
                   and calls == [0, 1, 2], f"exc={exc!r} calls={calls}")
 
 
@@ -321,7 +322,7 @@ def case_5_fix_reads_config() -> None:
     read: the dry-run listing names the finding's source term."""
     def dry_run(proj: Path, glossary_arg: str | None):
         return run_cli(
-            translate.cmd_review_fix,
+            review_mod.cmd_review_fix,
             argparse.Namespace(fix=False, glossary=glossary_arg,
                                dry_run=True, exit_on_error=False),
             proj)
@@ -359,7 +360,7 @@ def case_5_fix_reads_config() -> None:
 
         _code, _out, exc = dry_run(proj, "missing-report.md")
         check("5d fix: missing report -> CliError (report not found)",
-              isinstance(exc, translate.CliError) and "not found" in str(exc),
+              isinstance(exc, support_mod.CliError) and "not found" in str(exc),
               f"exc={exc!r}")
 
     with tempfile.TemporaryDirectory() as td:
@@ -422,9 +423,9 @@ def case_6_review_flag_matrix() -> None:
         for i, (subject, overrides, message) in enumerate(cells):
             name = f"6{chr(ord('a') + i)} matrix: '{subject}' rejects {message.split()[0]}"
             try:
-                translate.cmd_review(ns(subject, **overrides), proj)
+                review_mod.cmd_review(ns(subject, **overrides), proj)
                 check(name, False, "no CliError")
-            except translate.CliError as exc:
+            except support_mod.CliError as exc:
                 check(name, str(exc) == message,
                       f"exc={exc!r} expected={message!r}")
 

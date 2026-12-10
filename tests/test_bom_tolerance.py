@@ -15,7 +15,7 @@ markdown, hides line 1 (read_chapter's opening '---', fix.parse_report's
   with its stage.
 - config.load_config (config.json): the USER value wins over DEFAULTS while
   untouched keys still deep-merge from DEFAULTS and providers normalize.
-- translate._load_novel_info (novel_info.json, the strict helper profile /
+- commands.support._load_novel_info (novel_info.json, the strict helper profile /
   build-epub share): the document survives with no CliError.
 - project.read_chapter: a BOM'd chapter WITH frontmatter keeps both its
   frontmatter dict and its body (the BOM used to hide the opening '---'
@@ -81,7 +81,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-import translate
+from lib.commands import support as support_mod
 from lib import config, project
 from lib.pipeline import state as state_mod
 from lib.pipeline import templates as templates_mod
@@ -222,8 +222,8 @@ def case_1_bom_json_project_files() -> None:
                    "background": "A mortal's cultivation epic."}
         write_bom(root / "novel_info.json",
                   json.dumps(info_in, ensure_ascii=False))
-        info, out, exc = capture(translate._load_novel_info, root)
-        check("1n novel_info: BOM'd file loads via translate._load_novel_info",
+        info, out, exc = capture(support_mod._load_novel_info, root)
+        check("1n novel_info: BOM'd file loads via commands.support._load_novel_info",
               exc is None and info == info_in, f"exc={exc!r} info={info}")
         check("1o novel_info: silent (no CliError, no warning)",
               out == "", f"out={out!r}")

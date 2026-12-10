@@ -186,7 +186,7 @@ def retire(
     seed()/GLOSSARY_EXPAND can never re-add the term under its canonical
     spelling.
 
-    source_literal is the raw --source value the user typed (translate.py
+    source_literal is the raw --source value the user typed (commands/glossary.py
     passes args.source for its single-source CLI command): when it is the
     lookup key that matched a removed entry and differs from that entry's
     canonical source, it is recorded in "retired" too, so the CLI's
@@ -358,7 +358,7 @@ def merge_entries(
     removed entry from `terms`. The kept entry's `translation`, `category`,
     `origin`, and `first_seen_chapter` are preserved verbatim.
 
-    remove_literal is the raw --remove value the user typed (translate.py
+    remove_literal is the raw --remove value the user typed (commands/glossary.py
     passes args.remove): when it differs from the removed entry's canonical
     source it is recorded in "retired" too, so the CLI's literal-comparing
     idempotency gate recognizes a re-run that names a variant spelling as

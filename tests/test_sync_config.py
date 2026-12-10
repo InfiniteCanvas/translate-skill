@@ -26,7 +26,7 @@ Covers the skill-level overlay that every command resolves through:
     `[FAIL]` and exit 2, instead of being swallowed.
 
 All fixtures live in tempfile.TemporaryDirectory() sandboxes per case. The
-overlay path is derived from translate.SKILL_ROOT, so a fake skill root is
+overlay path is derived from commands.support.SKILL_ROOT, so a fake skill root is
 used via monkeypatching of that module global (resolved per call, never
 captured at import).
 Self-contained PASS/FAIL script (no pytest). The lib modules and
@@ -56,12 +56,13 @@ sys.path.insert(0, str(SCRIPTS))
 
 from lib import config
 import translate as translate_mod
-from translate import CliError
+from lib.commands import init as init_mod, support as support_mod
+from lib.commands.support import CliError
 
 PASSED = 0
 FAILED: list[str] = []
 
-REAL_SKILL_ROOT = translate_mod.SKILL_ROOT
+REAL_SKILL_ROOT = support_mod.SKILL_ROOT
 
 
 def check(name: str, cond: bool, detail: str = "") -> None:
@@ -243,14 +244,14 @@ def case_5_cmd_sync_config() -> None:
         args = argparse.Namespace(project=str(project), dry_run=False,
                                  force=False)
 
-        translate_mod.SKILL_ROOT = skill
+        support_mod.SKILL_ROOT = skill
         try:
-            rc = translate_mod.cmd_sync_config(args, project)
+            rc = init_mod.cmd_sync_config(args, project)
             check("5a no overlay: exit 0 no-op", rc == 0, f"rc={rc}")
 
             write_overlay(skill, {"source_lang": "ja"})
             try:
-                translate_mod.cmd_sync_config(args, project)
+                init_mod.cmd_sync_config(args, project)
                 check("5b uninitialized: missing config.json raises CliError",
                       False, "returned without raising")
             except CliError as exc:
@@ -259,7 +260,7 @@ def case_5_cmd_sync_config() -> None:
 
             write_overlay(skill, "{ broken")
             try:
-                translate_mod.cmd_sync_config(args, project)
+                init_mod.cmd_sync_config(args, project)
                 check("5c malformed overlay: raises CliError", False,
                       "returned without raising")
             except CliError as exc:
@@ -278,7 +279,7 @@ def case_5_cmd_sync_config() -> None:
                     {"base_url": "http://local:9999/v1", "api_key": "sk-secret"}]},
             })
             with _Capture() as cap:
-                rc = translate_mod.cmd_sync_config(args, project)
+                rc = init_mod.cmd_sync_config(args, project)
             on_disk = read_config(project)
             out = cap.out
             check("5d success: exit 0", rc == 0, f"rc={rc}")
@@ -301,7 +302,7 @@ def case_5_cmd_sync_config() -> None:
                   and on_disk["version"] == 8,
                   f"got={ {k: on_disk.get(k) for k in ('source_lang', 'target_lang', 'version')} }")
         finally:
-            translate_mod.SKILL_ROOT = REAL_SKILL_ROOT
+            support_mod.SKILL_ROOT = REAL_SKILL_ROOT
 
 
 def case_6_init_resolves_overlay_without_copying() -> None:
@@ -333,10 +334,10 @@ def case_6_init_resolves_overlay_without_copying() -> None:
             background=None, skip_profile=True, force=False,
         )
 
-        translate_mod.SKILL_ROOT = skill
-        translate_mod.TEMPLATES_SRC_DIR = skill / "assets" / "templates"
+        support_mod.SKILL_ROOT = skill
+        support_mod.TEMPLATES_SRC_DIR = skill / "assets" / "templates"
         try:
-            rc = translate_mod.cmd_init(args, project)
+            rc = init_mod.cmd_init(args, project)
             on_disk = read_config(project)
             loaded = config.load_config(project, skill)
 
@@ -374,7 +375,7 @@ def case_6_init_resolves_overlay_without_copying() -> None:
             (bare / "source" / "CHAPTER_0001.md").write_text(
                 "第一章\nbody\n", encoding="utf-8", newline="\n")
             args.api_base = ""
-            rc = translate_mod.cmd_init(args, bare)
+            rc = init_mod.cmd_init(args, bare)
             bare_cfg = config.load_config(bare, skill)
             check("6i init with no --api-base: config.json authors no "
                   "providers section at all",
@@ -388,8 +389,8 @@ def case_6_init_resolves_overlay_without_copying() -> None:
                           for job in config.PROVIDER_JOBS),
                   f"translator={config.provider(bare_cfg, 'translator')!r}")
         finally:
-            translate_mod.SKILL_ROOT = REAL_SKILL_ROOT
-            translate_mod.TEMPLATES_SRC_DIR = (REAL_SKILL_ROOT
+            support_mod.SKILL_ROOT = REAL_SKILL_ROOT
+            support_mod.TEMPLATES_SRC_DIR = (REAL_SKILL_ROOT
                                                / "assets" / "templates")
 
 
@@ -416,10 +417,10 @@ def case_7_init_without_overlay_is_unchanged() -> None:
             background=None, skip_profile=True, force=False,
         )
 
-        translate_mod.SKILL_ROOT = skill
-        translate_mod.TEMPLATES_SRC_DIR = skill / "assets" / "templates"
+        support_mod.SKILL_ROOT = skill
+        support_mod.TEMPLATES_SRC_DIR = skill / "assets" / "templates"
         try:
-            rc = translate_mod.cmd_init(args, project)
+            rc = init_mod.cmd_init(args, project)
             on_disk = read_config(project)
             check("7a no overlay: exit 0", rc == 0, f"rc={rc}")
             check("7b no overlay: --api-base is honored verbatim",
@@ -427,8 +428,8 @@ def case_7_init_without_overlay_is_unchanged() -> None:
                   == "http://from-flag:1/v1",
                   f"got={on_disk['providers']['translator'][0]['base_url']}")
         finally:
-            translate_mod.SKILL_ROOT = REAL_SKILL_ROOT
-            translate_mod.TEMPLATES_SRC_DIR = (REAL_SKILL_ROOT
+            support_mod.SKILL_ROOT = REAL_SKILL_ROOT
+            support_mod.TEMPLATES_SRC_DIR = (REAL_SKILL_ROOT
                                                / "assets" / "templates")
 
 
@@ -476,7 +477,7 @@ def case_8_corrupt_base_config_is_a_clean_error() -> None:
         project.mkdir()
         (project / "config.json").write_text("42", encoding="utf-8")
         write_overlay(root, {"seed_min_count": 3})
-        translate_mod.SKILL_ROOT = root
+        support_mod.SKILL_ROOT = root
         try:
             code = translate_mod.main(
                 ["sync-config", "--project", str(project)])
@@ -486,7 +487,7 @@ def case_8_corrupt_base_config_is_a_clean_error() -> None:
             check("8 cli: corrupt config.json exits 2 (not a traceback/exit 1)",
                   False, f"escaped main(): {type(exc).__name__}: {exc}")
         finally:
-            translate_mod.SKILL_ROOT = REAL_SKILL_ROOT
+            support_mod.SKILL_ROOT = REAL_SKILL_ROOT
 
     for label, body in [
         ("plain object",
@@ -584,7 +585,7 @@ def case_9_corrupt_overlay_is_a_clean_error() -> None:
         (project / "config.json").write_text(
             '{"version": 8}', encoding="utf-8")
         write_overlay(root, '{"providers": ["x"]}')
-        translate_mod.SKILL_ROOT = root
+        support_mod.SKILL_ROOT = root
         try:
             code = translate_mod.main(
                 ["sync-config", "--project", str(project)])
@@ -594,7 +595,7 @@ def case_9_corrupt_overlay_is_a_clean_error() -> None:
             check("9 cli: bad overlay providers exits 2 (no traceback)",
                   False, f"escaped main(): {type(exc).__name__}: {exc}")
         finally:
-            translate_mod.SKILL_ROOT = REAL_SKILL_ROOT
+            support_mod.SKILL_ROOT = REAL_SKILL_ROOT
 
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -615,10 +616,10 @@ def case_9_corrupt_overlay_is_a_clean_error() -> None:
             api_base="http://from-flag:1/v1", cover_url=None, style="classic",
             background=None, skip_profile=True, force=False,
         )
-        translate_mod.SKILL_ROOT = skill
-        translate_mod.TEMPLATES_SRC_DIR = skill / "assets" / "templates"
+        support_mod.SKILL_ROOT = skill
+        support_mod.TEMPLATES_SRC_DIR = skill / "assets" / "templates"
         try:
-            rc = translate_mod.cmd_init(args, project)
+            rc = init_mod.cmd_init(args, project)
             check("9 init: a malformed overlay aborts init with exit 2, "
                   "naming the file", False,
                   f"rc={rc} -- init returned {rc} instead of raising")
@@ -637,8 +638,8 @@ def case_9_corrupt_overlay_is_a_clean_error() -> None:
               or read_config(project)["providers"]["translator"][0]["base_url"]
               == "http://from-flag:1/v1",
               "overlay corrupted a config it was refused for")
-        translate_mod.SKILL_ROOT = REAL_SKILL_ROOT
-        translate_mod.TEMPLATES_SRC_DIR = (REAL_SKILL_ROOT
+        support_mod.SKILL_ROOT = REAL_SKILL_ROOT
+        support_mod.TEMPLATES_SRC_DIR = (REAL_SKILL_ROOT
                                            / "assets" / "templates")
 
 
@@ -948,7 +949,7 @@ def case_12_lenient_config_is_lenient_only_about_a_missing_file() -> None:
         write_overlay(skill, "{ broken json")
         project = _upkeep_project(root, with_config=True)
 
-        translate_mod.SKILL_ROOT = skill
+        support_mod.SKILL_ROOT = skill
         try:
             for label, argv in (
                 ("glossary count", ["glossary", "count", "TERM", "--min", "0"]),
@@ -966,7 +967,7 @@ def case_12_lenient_config_is_lenient_only_about_a_missing_file() -> None:
                 check(f"12 {label}: no traceback",
                       "Traceback" not in out + err, f"out={out!r} err={err!r}")
         finally:
-            translate_mod.SKILL_ROOT = REAL_SKILL_ROOT
+            support_mod.SKILL_ROOT = REAL_SKILL_ROOT
 
         no_config = _upkeep_project(root / "empty", with_config=False)
         for label, argv in (
@@ -1014,11 +1015,11 @@ def case_13_init_without_any_endpoint_writes_nothing() -> None:
             background=None, skip_profile=True, force=False,
         )
 
-        translate_mod.SKILL_ROOT = skill
-        translate_mod.TEMPLATES_SRC_DIR = skill / "assets" / "templates"
+        support_mod.SKILL_ROOT = skill
+        support_mod.TEMPLATES_SRC_DIR = skill / "assets" / "templates"
         try:
             try:
-                translate_mod.cmd_init(args, project)
+                init_mod.cmd_init(args, project)
                 check("13 init with no endpoint anywhere: raises CliError",
                       False, "returned without raising")
             except CliError as exc:
@@ -1032,8 +1033,8 @@ def case_13_init_without_any_endpoint_writes_nothing() -> None:
                       and config.LOCAL_CONFIG_NAME in message,
                       f"message={message}")
         finally:
-            translate_mod.SKILL_ROOT = REAL_SKILL_ROOT
-            translate_mod.TEMPLATES_SRC_DIR = (REAL_SKILL_ROOT
+            support_mod.SKILL_ROOT = REAL_SKILL_ROOT
+            support_mod.TEMPLATES_SRC_DIR = (REAL_SKILL_ROOT
                                                / "assets" / "templates")
 
         leftovers = sorted(

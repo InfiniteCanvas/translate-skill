@@ -50,6 +50,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 import translate
+from lib.commands import maintenance as maintenance_mod
 from lib.llm import probe as llm_probe
 
 PASSED = 0
@@ -123,7 +124,7 @@ def run_ping(providers: dict, net: FakeNet) -> tuple[int, str]:
         out, err = io.StringIO(), io.StringIO()
         with patched_net(net), contextlib.redirect_stdout(out), \
                 contextlib.redirect_stderr(err):
-            code = translate.cmd_ping(args, proj)
+            code = maintenance_mod.cmd_ping(args, proj)
         return code, out.getvalue() + err.getvalue()
 
 

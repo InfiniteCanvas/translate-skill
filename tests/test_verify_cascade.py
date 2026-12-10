@@ -45,6 +45,7 @@ from lib.review import fix
 from lib.llm import consensus as llm_consensus
 from lib.logs import logger
 import translate
+from lib.commands import review as review_mod, support as support_mod
 
 PASSED = 0
 FAILED: list[str] = []
@@ -585,10 +586,10 @@ def case_flags_are_rejected_where_they_do_not_apply() -> None:
     for subject in ("glossary", "notes"):
         ns = parser.parse_args(["review", subject, "--strict"])
         try:
-            translate.cmd_review(ns, Path("."))
+            review_mod.cmd_review(ns, Path("."))
             check(f"11a review {subject} --strict is a usage error", False,
                   "no CliError")
-        except translate.CliError:
+        except support_mod.CliError:
             check(f"11a review {subject} --strict is a usage error", True)
         except Exception as exc:
             check(f"11a review {subject} --strict is a usage error", False,

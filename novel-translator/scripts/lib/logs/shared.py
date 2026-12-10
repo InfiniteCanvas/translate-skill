@@ -2,7 +2,7 @@
 
 Only exact duplicates live here. The JSONL readers stay domain-local:
 logs.dashboard.collect._rows reads with errors="replace",
-logs.report._read_jsonl is strict, and translate._log_jsonl returns a list
+logs.report._read_jsonl is strict, and commands.logs._log_jsonl returns a list
 rather than an iterator, so no pair matches in both tolerance and return
 type. The HTML escapers differ too (dashboard quote=True, report
 quote=False) and stay with their domains.

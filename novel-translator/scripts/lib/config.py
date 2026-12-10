@@ -177,7 +177,7 @@ def _normalize_per_job_consensus(providers: dict, normalized: dict) -> None:
 
     Shape (dict -> one-element list, exactly one block) is normalized here for a
     reason beyond hygiene: the run_start event snapshots `provider_jobs` by
-    filtering `isinstance(blocks, list)` (translate.py), so a bare-dict
+    filtering `isinstance(blocks, list)` (commands/support.py), so a bare-dict
     `consensus_translator` would silently drop out of the run ledger -- and the
     run ledger is where an operator reads which model arbitrated the translator.
 

@@ -26,15 +26,15 @@ with skip_check=True (no docker, no epubcheck):
 - a covers/cover.jpg fixture is embedded into the epub (the written zip
   carries EPUB/cover.jpg with the exact source bytes), while a project
   without covers/ embeds no cover;
-- translate._maybe_autobuild's ok tri-state pins: epub.build returning
+- commands.support._maybe_autobuild's ok tri-state pins: epub.build returning
   ok=None prints the exact "could not run (epubcheck unavailable)" warn
   (the skip path, never a failure), ok=True the [epub-auto] ok line, and
   ok=False the failed-validation warn -- and changed=False prints nothing;
-- translate.cmd_build_epub with an ok=None build exits 0 with the
+- commands.build.cmd_build_epub with an ok=None build exits 0 with the
   "[warn] epubcheck skipped" line (the ok-is-None consumer half).
 
-translate.py is imported for the autobuild cases, and it pulls the whole
-lib package, so the deps below also carry requests + pillow.
+The commands modules are imported for the autobuild cases, and they pull the
+whole lib package, so the deps below also carry requests + pillow.
 
 Self-contained PASS/FAIL script (no pytest). epub.py imports ebooklib, so
 run via uv (deps declared inline below):
@@ -64,7 +64,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 from lib.ebook import epub as E
 from lib import project as P
-import translate
+from lib.commands import support as support_mod, build as build_mod
 
 PASSED = 0
 FAILED: list[str] = []
@@ -405,7 +405,7 @@ def case_5_autobuild_tri_state() -> None:
         E.build = lambda *a, **k: (fake_path, None, "")
         try:
             _res, out, exc = capture(
-                translate._maybe_autobuild, root, {"target_lang": "en"},
+                support_mod._maybe_autobuild, root, {"target_lang": "en"},
                 "glossary replace", True)
         finally:
             E.build = orig_build
@@ -422,7 +422,7 @@ def case_5_autobuild_tri_state() -> None:
         E.build = lambda *a, **k: (fake_path, True, "")
         try:
             _res, out, exc = capture(
-                translate._maybe_autobuild, root, {"target_lang": "en"},
+                support_mod._maybe_autobuild, root, {"target_lang": "en"},
                 "glossary replace", True)
         finally:
             E.build = orig_build
@@ -438,7 +438,7 @@ def case_5_autobuild_tri_state() -> None:
         E.build = lambda *a, **k: (fake_path, False, "")
         try:
             _res, out, exc = capture(
-                translate._maybe_autobuild, root, {"target_lang": "en"},
+                support_mod._maybe_autobuild, root, {"target_lang": "en"},
                 "glossary replace", True)
         finally:
             E.build = orig_build
@@ -451,7 +451,7 @@ def case_5_autobuild_tri_state() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = make_autobuild_project(td)
         _res, out, exc = capture(
-            translate._maybe_autobuild, root, {"target_lang": "en"},
+            support_mod._maybe_autobuild, root, {"target_lang": "en"},
             "glossary replace", False)
         check("5e autobuild changed=False: silent no-op",
               exc is None and out == "", f"exc={exc!r} out={out!r}")
@@ -462,7 +462,7 @@ def case_5_autobuild_tri_state() -> None:
         E.build = lambda *a, **k: (fake_path, None, "")
         try:
             res, out, exc = capture(
-                translate.cmd_build_epub,
+                build_mod.cmd_build_epub,
                 argparse.Namespace(skip_check=False), root)
         finally:
             E.build = orig_build

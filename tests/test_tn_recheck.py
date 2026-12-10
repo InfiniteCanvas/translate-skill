@@ -512,7 +512,7 @@ def case_11_retry_wipe_sidecar() -> None:
     pipeline.chapter.run_range is stubbed so no LLM call happens."""
     import argparse
 
-    import translate
+    from lib.commands import run as run_mod
 
     with tempfile.TemporaryDirectory() as td:
         root, manifest = make_project(td, [
@@ -547,7 +547,7 @@ def case_11_retry_wipe_sidecar() -> None:
 
         chapter.run_range = fake_run_range
         try:
-            code = translate.cmd_retry(
+            code = run_mod.cmd_retry(
                 argparse.Namespace(failed=False, chapters="CHAPTER_0001.md"),
                 root,
             )
@@ -852,7 +852,7 @@ def case_14_empty_annotation_guard() -> None:
 
     import argparse
 
-    import translate
+    from lib.commands import notes as notes_mod
 
     with tempfile.TemporaryDirectory() as td:
         root, manifest = make_project(td, [
@@ -872,7 +872,7 @@ def case_14_empty_annotation_guard() -> None:
             outbuf, errbuf = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(outbuf), \
                     contextlib.redirect_stderr(errbuf):
-                code = translate.cmd_tn(
+                code = notes_mod.cmd_tn(
                     argparse.Namespace(chapters="CHAPTER_0001.md",
                                        dry_run=False, no_build=True),
                     root,

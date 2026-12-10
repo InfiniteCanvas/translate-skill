@@ -20,6 +20,7 @@ from lib.ebook import assemble
 from lib.glossary import balance, store as glossary, verify
 from lib.llm import consensus as llm_consensus, core as llm_core
 import translate
+from lib.commands import verify as verify_mod
 
 PASSED = 0
 FAILED: list[str] = []
@@ -264,7 +265,7 @@ def run_verify(proj: Path, args: list[str], responder) -> tuple[int, str, Stub]:
     stub = Stub(responder)
     out, err = io.StringIO(), io.StringIO()
     with stub, contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = translate.cmd_verify(ns, proj)
+        code = verify_mod.cmd_verify(ns, proj)
     return code, out.getvalue() + err.getvalue(), stub
 
 
@@ -274,7 +275,7 @@ def capture_prompts(proj: Path, response: str) -> tuple[int, str, PromptCapture]
     cap = PromptCapture(response)
     out, err = io.StringIO(), io.StringIO()
     with cap, contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = translate.cmd_verify(ns, proj)
+        code = verify_mod.cmd_verify(ns, proj)
     return code, out.getvalue() + err.getvalue(), cap
 
 

@@ -42,6 +42,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 import translate
+from lib.commands import init as init_mod
 
 PASSED = 0
 FAILED: list[str] = []
@@ -204,7 +205,7 @@ def case_10_migrate() -> None:
     ns = parse(["migrate", "--project", DIR, "--force", "--dry-run"])
     check("10c migrate: --force/--dry-run round-trip to True, func == cmd_migrate",
           ns is not None and ns.force is True and ns.dry_run is True
-          and ns.func is translate.cmd_migrate, f"ns={ns}")
+          and ns.func is init_mod.cmd_migrate, f"ns={ns}")
 
 
 def case_11_no_abbrev() -> None:

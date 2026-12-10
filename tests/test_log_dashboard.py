@@ -733,14 +733,14 @@ def case_15_run_end_refreshes() -> None:
     """The automatic path. `_run_end` is the single choke point every logging
     command closes through, so wiring the refresh there is what keeps the page
     current without anyone asking for it."""
-    import translate
+    from lib.commands import support as support_mod
 
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         seed_tier1(root)
         logger._run_path = None
         logger._paths.clear()
-        translate._run_end(root, "translate", "completed",
+        support_mod._run_end(root, "translate", "completed",
                            {"translated": ["CHAPTER_0001.md"]})
         page = root / "logs" / "report.html"
         check("15a auto: _run_end wrote the dashboard", page.is_file(), "")
@@ -750,7 +750,7 @@ def case_15_run_end_refreshes() -> None:
         check("15c auto: and it is complete, not metadata-only",
               "Model exchanges" not in text, "")
 
-        translate._run_end(Path(td) / "gone", "translate", "failed", None)
+        support_mod._run_end(Path(td) / "gone", "translate", "failed", None)
         check("15d auto: a missing project does not raise", True, "")
         logger._run_path = None
         logger._paths.clear()

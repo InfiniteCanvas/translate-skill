@@ -44,8 +44,8 @@ blocks resolve no endpoint -- the state v016 itself writes, and the shape
 an overlay-only project is in from the start -- still migrates to the
 head, while an unparseable config.json is still refused.
 
-cmd_migrate reads translate.TEMPLATES_SRC_DIR, migrations.chain, and (all
-as module-global lookups at call time) translate._confirm_template_refresh,
+cmd_migrate reads commands.support.TEMPLATES_SRC_DIR, migrations.chain, and (all
+as module-global lookups at call time) commands.support._confirm_template_refresh,
 so each is monkeypatched by attribute swap with orig/restore in
 try/finally. Interactivity MUST be pinned explicitly: cmd_migrate decides
 whether to consult the prompt at all with `sys.stdin.isatty()`, so
@@ -93,7 +93,7 @@ sys.path.insert(0, str(SCRIPTS))
 from lib import config
 import migrations
 from migrations import v002, v004, v005, v006, v007, v008, v010, v011, v012, v013, v014, v015, v016, v017, v018, v019, v020, v021
-import translate
+from lib.commands import init as init_mod, support as support_mod
 
 PASSED = 0
 FAILED: list[str] = []
@@ -110,14 +110,14 @@ def check(name: str, cond: bool, detail: str = "") -> None:
 
 
 def run_migrate(ns: argparse.Namespace, project_dir: Path):
-    """translate.cmd_migrate with stdout captured; returns (code, output,
+    """commands.init.cmd_migrate with stdout captured; returns (code, output,
     exc) -- code is None when the call raised (the caller asserts on exc)."""
     buf = io.StringIO()
     code: int | None = None
     exc: Exception | None = None
     try:
         with contextlib.redirect_stdout(buf):
-            code = translate.cmd_migrate(ns, project_dir)
+            code = init_mod.cmd_migrate(ns, project_dir)
     except Exception as caught:
         exc = caught
     return code, buf.getvalue(), exc
@@ -151,7 +151,7 @@ def patched_confirm(fake: Callable[[str], bool]):
     Two swaps, both required. cmd_migrate resolves the prompt as a module
     global:
 
-        confirm = _confirm_template_refresh if sys.stdin.isatty() else None
+        confirm = support._confirm_template_refresh if sys.stdin.isatty() else None
 
     so swapping the global alone is not enough -- with a piped stdin (CI, an
     agent shell, any redirect) `confirm` binds to None and sync_templates
@@ -166,14 +166,14 @@ def patched_confirm(fake: Callable[[str], bool]):
     A `refuse_confirm` case is made STRICTER by the TTY pin, not weaker: the
     fake raises if asked, so asserting "must not prompt" still holds and now
     holds regardless of the runner. Every restore is in finally."""
-    orig_fn = translate._confirm_template_refresh
+    orig_fn = support_mod._confirm_template_refresh
     orig_stdin = sys.stdin
-    translate._confirm_template_refresh = fake
+    support_mod._confirm_template_refresh = fake
     sys.stdin = types.SimpleNamespace(isatty=lambda: True)
     try:
         yield
     finally:
-        translate._confirm_template_refresh = orig_fn
+        support_mod._confirm_template_refresh = orig_fn
         sys.stdin = orig_stdin
 
 
@@ -221,8 +221,8 @@ def case_1_v001() -> None:
             return cur, raw
 
         ns = argparse.Namespace(dry_run=False, force=False)
-        orig_tpl = translate.TEMPLATES_SRC_DIR
-        translate.TEMPLATES_SRC_DIR = src
+        orig_tpl = support_mod.TEMPLATES_SRC_DIR
+        support_mod.TEMPLATES_SRC_DIR = src
         try:
             proj = make_project("main")
             with patched_confirm(lambda question: False):
@@ -396,7 +396,7 @@ def case_1_v001() -> None:
                   ],
                   f"lines={lines}")
         finally:
-            translate.TEMPLATES_SRC_DIR = orig_tpl
+            support_mod.TEMPLATES_SRC_DIR = orig_tpl
 
 
 def case_2_walker() -> None:
@@ -471,7 +471,7 @@ def case_2_walker() -> None:
         root = make_project(td, version=4)
         code, out, exc = with_chain([make_step(2), make_step(3)], ns, root)
         check("2g walker: project newer than the chain -> CliError",
-              isinstance(exc, translate.CliError) and "newer" in str(exc), f"exc={exc!r}")
+              isinstance(exc, support_mod.CliError) and "newer" in str(exc), f"exc={exc!r}")
 
     with tempfile.TemporaryDirectory() as td:
         root = make_project(td)
@@ -497,14 +497,14 @@ def case_2_walker() -> None:
         def sentinel(question: str) -> bool:
             return False
 
-        orig_fn = translate._confirm_template_refresh
+        orig_fn = support_mod._confirm_template_refresh
         orig_stdin = sys.stdin
-        translate._confirm_template_refresh = sentinel
+        support_mod._confirm_template_refresh = sentinel
         sys.stdin = types.SimpleNamespace(isatty=lambda: True)
         try:
             with_chain([step], ns, root)
         finally:
-            translate._confirm_template_refresh = orig_fn
+            support_mod._confirm_template_refresh = orig_fn
             sys.stdin = orig_stdin
         check("2i walker: the resolved confirm callable is passed to each step",
               received == [sentinel], f"received={received!r}")
@@ -516,7 +516,7 @@ def case_3_not_a_project() -> None:
         code, out, exc = run_migrate(
             argparse.Namespace(dry_run=False, force=False), Path(td))
         check("3a no project: CliError raised",
-              isinstance(exc, translate.CliError), f"exc={exc!r}")
+              isinstance(exc, support_mod.CliError), f"exc={exc!r}")
         check("3b no project: message points at init",
               exc is not None and "init" in str(exc), f"exc={exc}")
 
@@ -568,7 +568,7 @@ def case_4_real_chain() -> None:
 
 def case_5_confirm_prompt() -> None:
     """Direct unit checks of the y/N parser in
-    translate._confirm_template_refresh: y/yes -> True; n/no/Enter -> False
+    commands.support._confirm_template_refresh: y/yes -> True; n/no/Enter -> False
     (default keep); garbage re-asks until understood; EOF counts as No.
     builtins.input is swapped with orig/restore in try/finally, so no real
     console is ever touched."""
@@ -592,7 +592,7 @@ def case_5_confirm_prompt() -> None:
         builtins.input = fake_input
         try:
             with contextlib.redirect_stdout(buf):
-                answer = translate._confirm_template_refresh(question)
+                answer = support_mod._confirm_template_refresh(question)
         finally:
             builtins.input = orig
         return answer, prompts, buf.getvalue()
@@ -981,8 +981,8 @@ def case_9_v007() -> None:
             (src / name).write_text(body, encoding="utf-8", newline="\n")
 
         ns = argparse.Namespace(dry_run=False, force=False)
-        orig_tpl = translate.TEMPLATES_SRC_DIR
-        translate.TEMPLATES_SRC_DIR = src
+        orig_tpl = support_mod.TEMPLATES_SRC_DIR
+        support_mod.TEMPLATES_SRC_DIR = src
         try:
             asked: list[str] = []
 
@@ -1035,7 +1035,7 @@ def case_9_v007() -> None:
                   and not (dry / "templates" / "recap.md").exists(),
                   f"version={dry_disk.get('version')!r}")
         finally:
-            translate.TEMPLATES_SRC_DIR = orig_tpl
+            support_mod.TEMPLATES_SRC_DIR = orig_tpl
 
 
 def case_10_sync_bom() -> None:
@@ -1923,15 +1923,15 @@ def patched_skill(skill_root: Path):
     real skill root does not have -- notably one with NO config.local.json.
     Both are read as module globals at call time; both are restored in
     finally."""
-    orig_root = translate.SKILL_ROOT
-    orig_tpl = translate.TEMPLATES_SRC_DIR
-    translate.SKILL_ROOT = skill_root
-    translate.TEMPLATES_SRC_DIR = skill_root / "assets" / "templates"
+    orig_root = support_mod.SKILL_ROOT
+    orig_tpl = support_mod.TEMPLATES_SRC_DIR
+    support_mod.SKILL_ROOT = skill_root
+    support_mod.TEMPLATES_SRC_DIR = skill_root / "assets" / "templates"
     try:
         yield
     finally:
-        translate.SKILL_ROOT = orig_root
-        translate.TEMPLATES_SRC_DIR = orig_tpl
+        support_mod.SKILL_ROOT = orig_root
+        support_mod.TEMPLATES_SRC_DIR = orig_tpl
 
 
 def _fixture_skill(root: Path, overlay: dict | None) -> Path:

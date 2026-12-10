@@ -49,6 +49,7 @@ from lib.notes import tn
 from lib.review import notes as review_notes
 from lib.llm import core as llm_core
 import translate
+from lib.commands import review as review_mod, support as support_mod
 
 PASSED = 0
 FAILED: list[str] = []
@@ -657,9 +658,9 @@ def case_7_cli_smoke() -> None:
                                 batch_size=None, glossary=None, dry_run=False,
                                 exit_on_error=False)
         try:
-            translate.cmd_review(ns, root)
+            review_mod.cmd_review(ns, root)
             check("7c cli: review notes --fix rejected", False, "no CliError")
-        except translate.CliError as exc:
+        except support_mod.CliError as exc:
             check("7c cli: review notes --fix rejected",
                   "--fix applies to 'review glossary' only" in str(exc),
                   f"exc={exc}")
@@ -668,9 +669,9 @@ def case_7_cli_smoke() -> None:
                                 batch_size=0, glossary=None, dry_run=False,
                                 exit_on_error=False)
         try:
-            translate.cmd_review(ns, root)
+            review_mod.cmd_review(ns, root)
             check("7d cli: --batch-size 0 rejected", False, "no CliError")
-        except translate.CliError as exc:
+        except support_mod.CliError as exc:
             check("7d cli: --batch-size 0 rejected",
                   "--batch-size must be a positive integer" in str(exc),
                   f"exc={exc}")

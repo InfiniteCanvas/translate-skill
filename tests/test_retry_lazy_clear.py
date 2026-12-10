@@ -101,9 +101,7 @@ def artifacts(root: Path, name: str) -> dict[str, Path]:
 
 def case_lazy_clear() -> None:
     with tempfile.TemporaryDirectory() as td:
-        # translate.py imports resolve config through the skill root, so import
-        # it only after the sandbox exists (same pattern as the other suites).
-        import translate
+        from lib.commands import run as run_mod
 
         root, files = make_project(td)
         before = {name: artifacts(root, name) for name in files}
@@ -118,7 +116,7 @@ def case_lazy_clear() -> None:
             with contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()):
                 try:
-                    translate.cmd_retry(
+                    run_mod.cmd_retry(
                         argparse.Namespace(failed=False, chapters="1-2",
                                            no_verify=False), root)
                 except errors.PipelineError:

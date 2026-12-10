@@ -4,7 +4,7 @@
 `glossary count` reads every source chapter (read_chapter -> yaml), and a
 scraped batch routinely contains a bad file (broken YAML frontmatter, or
 non-UTF-8 bytes). The chapter read raises ValueError, and the count guard
-in _cmd_glossary_count (translate.py) re-raises it as a CliError that
+in _cmd_glossary_count (commands/glossary.py) re-raises it as a CliError that
 main() maps to a clean "[FAIL] cannot count - ..." line on stderr
 with exit code 2 -- never a traceback, whose exit code 1 would misread as
 "below threshold" for batch callers.
@@ -27,7 +27,7 @@ subprocess cases above cannot reach without contrived fixtures: a
 PipelineError escaping the dispatch -> exit 2, a raw OSError -> exit 2,
 and KeyboardInterrupt -> exit 130. These run IN PROCESS (translate imported
 directly; scripts/ put on sys.path like the file's fixture paths):
-translate.cmd_status -- the dispatch target a lightweight `status` call
+commands.status.cmd_status -- the dispatch target a lightweight `status` call
 resolves to -- is swapped for a raiser with orig/restore in try/finally
 (the attribute-swap convention, no unittest.mock), and main() runs under
 redirect_stdout/redirect_stderr. In-process monkeypatching is the robust
@@ -65,6 +65,7 @@ if str(SCRIPTS) not in sys.path:
 
 import translate
 from lib import errors
+from lib.commands import status as status_mod
 from lib.pipeline import chapter
 from lib.llm import errors as llm_errors
 
@@ -253,13 +254,13 @@ def _dispatch_raiser(exc: BaseException):
 def case_4_pipeline_error_arm() -> None:
     """A PipelineError escaping the dispatch -> [FAIL] line naming the
     error on stderr, exit 2, no traceback (main()'s second except arm)."""
-    orig = translate.cmd_status
-    translate.cmd_status = _dispatch_raiser(errors.PipelineError("boom"))
+    orig = status_mod.cmd_status
+    status_mod.cmd_status = _dispatch_raiser(errors.PipelineError("boom"))
     try:
         with tempfile.TemporaryDirectory() as td:
             out, err, code = run_main_inproc(["status", "--project", td])
     finally:
-        translate.cmd_status = orig
+        status_mod.cmd_status = orig
     check("4a PipelineError arm: exit code 2", code == 2, f"rc={code}")
     check("4b PipelineError arm: [FAIL] names the error on stderr",
           "[FAIL]" in err and "boom" in err, f"err={err!r}")
@@ -270,13 +271,13 @@ def case_4_pipeline_error_arm() -> None:
 def case_5_os_error_arm() -> None:
     """A raw OSError escaping the dispatch -> [FAIL] '<Type>: msg' on
     stderr, exit 2, no traceback (main()'s last except arm)."""
-    orig = translate.cmd_status
-    translate.cmd_status = _dispatch_raiser(OSError("boom"))
+    orig = status_mod.cmd_status
+    status_mod.cmd_status = _dispatch_raiser(OSError("boom"))
     try:
         with tempfile.TemporaryDirectory() as td:
             out, err, code = run_main_inproc(["status", "--project", td])
     finally:
-        translate.cmd_status = orig
+        status_mod.cmd_status = orig
     check("5a OSError arm: exit code 2", code == 2, f"rc={code}")
     check("5b OSError arm: [FAIL] names the type and message on stderr",
           "[FAIL]" in err and "OSError: boom" in err, f"err={err!r}")
@@ -288,13 +289,13 @@ def case_6_keyboard_interrupt_arm() -> None:
     """A KeyboardInterrupt escaping the dispatch -> the interrupted [FAIL]
     line on stderr and exit 130 (main()'s Ctrl-C arm; file-formats.md
     documents the code)."""
-    orig = translate.cmd_status
-    translate.cmd_status = _dispatch_raiser(KeyboardInterrupt())
+    orig = status_mod.cmd_status
+    status_mod.cmd_status = _dispatch_raiser(KeyboardInterrupt())
     try:
         with tempfile.TemporaryDirectory() as td:
             out, err, code = run_main_inproc(["status", "--project", td])
     finally:
-        translate.cmd_status = orig
+        status_mod.cmd_status = orig
     check("6a KeyboardInterrupt arm: exit code 130", code == 130,
           f"rc={code}")
     check("6b KeyboardInterrupt arm: [FAIL] interrupted line on stderr",
@@ -324,13 +325,13 @@ def case_7_provider_failure_arms() -> None:
         ("7b LLMError", llm_errors.LLMError("HTTP 503 from x after 4 attempts: nope"),
          "after 4 attempts"),
     ]:
-        orig = translate.cmd_status
-        translate.cmd_status = _dispatch_raiser(exc)
+        orig = status_mod.cmd_status
+        status_mod.cmd_status = _dispatch_raiser(exc)
         try:
             with tempfile.TemporaryDirectory() as td:
                 out, err, code = run_main_inproc(["status", "--project", td])
         finally:
-            translate.cmd_status = orig
+            status_mod.cmd_status = orig
         check(f"{name}: exit code 3", code == 3, f"rc={code}")
         check(f"{name}: [FAIL] on stderr naming the cause",
               "[FAIL]" in err and expect in err, f"err={err!r}")
@@ -385,13 +386,13 @@ def case_9_llm_exhausted_arm() -> None:
     """
     exc = llm_errors.LLMExhausted("HTTP 429 from x after 4 attempts: slow down",
                               retry_after_s=42)
-    orig = translate.cmd_status
-    translate.cmd_status = _dispatch_raiser(exc)
+    orig = status_mod.cmd_status
+    status_mod.cmd_status = _dispatch_raiser(exc)
     try:
         with tempfile.TemporaryDirectory() as td:
             out, err, code = run_main_inproc(["status", "--project", td])
     finally:
-        translate.cmd_status = orig
+        status_mod.cmd_status = orig
     check("9a LLMExhausted: exit code 4", code == 4, f"rc={code}")
     check("9b LLMExhausted: stable retry_after_s token and resume hint on stderr",
           "[FAIL]" in err and "retry_after_s=42" in err and "resume" in err,

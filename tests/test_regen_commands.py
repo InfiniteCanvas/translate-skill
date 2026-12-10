@@ -28,7 +28,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-import translate
+from lib.commands import notes as notes_mod, glossary as glossary_mod
 from lib.llm import consensus as llm_consensus
 
 PASSED = 0
@@ -97,7 +97,7 @@ def case_recap_regenerates_entries() -> None:
         try:
             with contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()):
-                code = translate.cmd_recap(
+                code = notes_mod.cmd_recap(
                     argparse.Namespace(chapters="1-2"), root)
         finally:
             llm_consensus.chat = orig
@@ -118,7 +118,7 @@ def case_recap_regenerates_entries() -> None:
         try:
             with contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()):
-                code = translate.cmd_recap(
+                code = notes_mod.cmd_recap(
                     argparse.Namespace(chapters="2"), root)
         finally:
             llm_consensus.chat = orig
@@ -138,7 +138,7 @@ def case_glossary_expand_merges_terms() -> None:
         try:
             with contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()):
-                code = translate.cmd_glossary_expand(
+                code = glossary_mod.cmd_glossary_expand(
                     argparse.Namespace(chapters="1"), root)
         finally:
             llm_consensus.chat = orig
@@ -153,7 +153,7 @@ def case_glossary_expand_merges_terms() -> None:
         try:
             with contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()):
-                code = translate.cmd_glossary_expand(
+                code = glossary_mod.cmd_glossary_expand(
                     argparse.Namespace(chapters="1"), root)
         except SystemExit:  # pragma: no cover - defensive
             code = None
