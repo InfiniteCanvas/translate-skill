@@ -81,7 +81,7 @@ scripts/
     project.py            # flat - chapters, manifest, frontmatter, completeness
     errors.py             # flat - PipelineError
     characters.py         # flat - frozen migration v021 imports lib.characters
-    text.py               # NEW: exact-duplicate text helpers (_oneline, ...)
+    text.py               # OPTIONAL: only if a verified-identical helper pair exists
     commands/             # CLI implementations, one module per command family
       init.py             #   init, seed, migrate, sync, sync-config
       run.py              #   translate, retry, mark
@@ -129,7 +129,7 @@ scripts/
     logs/
       logger.py           # event writing, run lifecycle
       report.py           # today's logreport.py
-      shared.py           # NEW: _esc, _usage_tokens, tolerant JSONL reading
+      shared.py           # NEW: _usage_tokens, conditional JSONL reading (_esc domain-local)
       dashboard/          # collect.py (data) + render.py (HTML) + write facade
     replace.py            # flat - maintenance text replacement
     vcs.py                # flat
@@ -170,7 +170,7 @@ so moving it would break a migration that must not be edited.
    test_client_cache, test_retry_policy, test_fatal_provider_errors,
    test_ping green with swap targets moved.
 3. **logdashboard.py** -> `logs/dashboard/collect.py` + `render.py` + write
-   facade; `logs/shared.py` dedupes `_esc`/`_usage_tokens`/JSONL reading
+   facade; `logs/shared.py` dedupes `_usage_tokens`/JSONL reading (conditional); `_esc` stays domain-local
    with logreport. Acceptance: test_log_dashboard (heavy attribute-swap coverage) and the
    dashboard shape checks green.
 4. **translate.py** -> `lib/commands/*` per family; `cmd_init`
@@ -182,21 +182,26 @@ so moving it would break a migration that must not be edited.
 
 ## Consolidation inventory
 
-Confirmed duplicates (consolidate):
+Confirmed identical (consolidate):
 
 | Helper | Sites | Target |
 |---|---|---|
-| `_esc` | logdashboard.py:99, logreport.py:39 | logs/shared.py |
-| `_usage_tokens` | logdashboard.py:145, logreport.py:97 | logs/shared.py |
-| JSONL readers | logdashboard._rows:77, logreport._read_jsonl:50, translate._log_jsonl:2459 | one tolerant reader in logs/shared.py (BOM/blank/malformed tolerance pinned by test_bom_tolerance) |
-| `_oneline` | client.py:179, characters.py:50 | lib/text.py (verify limit semantics match first) |
-| `_finding` | findings.py:113, review.py:58 | review/findings.py (verify shape match first) |
+| `_usage_tokens` | logdashboard.py:145, logreport.py:97 | logs/shared.py (verified identical) |
+
+Verified NOT duplicates (keep domain-local — P1 audit evidence):
+
+| Helper | Sites | Why separate |
+|---|---|---|
+| `_esc` | logdashboard.py:99 (quote=True), logreport.py:39 (quote=False) | different HTML escaping; merging changes dashboard attributes or report cells |
+| `_oneline` | client.py:179 (str()+200 cap), characters.py:50 (non-string->"", no cap) | different coercion/truncation; lib/text.py is OPTIONAL, created only if a verified-identical pair exists |
+| `_finding` | findings.py:113 (check,index), review.py:58 (entry,kind,severity,reason,**extras) | unrelated signatures/schemas |
+| JSONL readers | logdashboard._rows:77 (errors="replace", Iterator), logreport._read_jsonl:50 (strict, Iterator), translate._log_jsonl:2459 (strict, list) | differ in tolerance AND return type; unify only a verified-identical subset; NO run_all suite pins them (test_bom_tolerance covers none) — add a targeted test if unified |
 
 Case-by-case (consolidate only if semantics are identical; otherwise keep
 domain-local):
 
 - `_strip_fences` (client.py:1140) vs `_strip_fence` (logdashboard.py:339)
-- `contextual` matching: glossary.py:532 vs characters.py:174
+- `contextual`: characters.py:174 DELEGATES to glossary.py:532 (a caller, not a duplicate)
 - `_model_findings`: review.py:161 vs review_notes.py:211; report scaffolding
   review.write_report vs review_notes.write_report
 
@@ -216,7 +221,7 @@ against the pinned goal -> ff merge -> remove checkout.
 update inside the phase that moves the code.
 
 - **P1 logs + shared**: logger/report/dashboard split, logs/shared.py,
-  lib/text.py. Establishes the package pattern; lowest risk.
+  optional lib/text.py (only if a verified-identical pair exists). Establishes the package pattern; lowest risk.
 - **P2 llm**: client split + consensus move.
 - **P3 domain moves**: glossary/, review/, notes/, story/, ebook/ packages;
   all callers (pipeline, translate, tests) follow.
