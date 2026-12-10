@@ -107,8 +107,10 @@ def make_fake_chat(calls: list[dict], verdicts: list[tuple[str, list[str]]]):
     answers from the scripted verdict queue / canned role responses."""
 
     def fake(project_dir, cfg, job, prompt, json_schema=None, max_tokens=None,
-            chapter=None):
+            chapter=None, arbitration=None):
         calls.append({"job": job, "prompt": prompt})
+        if job == "characters":
+            return json.dumps({"updates": []})
         if "verdict" in prompt:
             verdict, reasons = verdicts.pop(0)
             return json.dumps({"verdict": verdict, "reasons": reasons},

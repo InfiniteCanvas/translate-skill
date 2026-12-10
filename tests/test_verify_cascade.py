@@ -150,7 +150,7 @@ class Stub:
         return False
 
     def chat(self, project_dir, cfg, job, prompt, json_schema=None,
-             max_tokens=None, chapter=None):
+             max_tokens=None, chapter=None, arbitration=None):
         self.calls.append((job, chapter))
         return self.responder(prompt, chapter)
 
@@ -714,7 +714,9 @@ def faith_chat(prompts: list[str]):
     prompt is captured rather than its return value inspected, because the
     prompt is what proves the chapter's own evidence was sent."""
     def chat(project_dir, cfg, job, prompt, json_schema=None, max_tokens=None,
-             chapter=None):
+             chapter=None, arbitration=None):
+        if job == "characters":
+            return json.dumps({"updates": []})
         if job == "verify":
             prompts.append(prompt)
             return json.dumps({"verdicts": [

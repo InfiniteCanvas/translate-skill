@@ -158,8 +158,10 @@ def make_fake_chat(calls: list[dict],
     SUCCESS); terms/notes/recap answer empty."""
 
     def fake(project_dir, cfg, job, prompt, json_schema=None, max_tokens=None,
-            chapter=None):
+            chapter=None, arbitration=None):
         calls.append({"job": job, "prompt": prompt, "max_tokens": max_tokens})
+        if job == "characters":
+            return json.dumps({"updates": []})
         if "verdict" in prompt:
             verdict, reasons = (
                 verdicts.pop(0) if verdicts else ("SUCCESS", []))
@@ -222,7 +224,7 @@ def seed_state(proj: Path, chunks: list[list[str]] | None, title=None) -> None:
 
 
 def translate_calls(calls: list[dict]) -> list[dict]:
-    return [c for c in calls if sniff(c["prompt"]) == "translate"]
+    return [c for c in calls if c["job"] == "translator"]
 
 
 def case_1_packing() -> None:

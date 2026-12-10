@@ -272,7 +272,12 @@ refreshes a ≤ 120-word "story so far" recap in `story_state.json` (one
 `recap`-provider call after assembly — a multi-model array fans it out
 and merges via the consensus provider; the next chapter's prompts receive
 it as context — advisory only, a recap failure never fails a chapter, and
-retranslating a chapter refreshes only its own entry). A recap that was
+retranslating a chapter refreshes only its own entry). Each accepted
+chapter also runs one advisory `characters`-provider call that updates a
+project-owned `characters.json` (canonical names, aliases, pronouns, voice,
+address forms); the matching characters ride the TRANSLATE/FAITH/PATCH prompts
+as a `[Character Voices]` block, and a failure there never fails a chapter
+(`characters_enabled: false` turns it off). A recap that was
 skipped or failed can be regenerated deliberately:
 
     uv run scripts/translate.py recap --chapters 7-9 --project .
@@ -281,7 +286,7 @@ The command rebuilds the selected entries from `translated/`, anchors each on
 the nearest earlier stored recap, and exits 1 if any chapter failed.
 
 Each chapter goes TRANSLATE → VALIDATE → BALANCE → FAITH → PATCH →
-GLOSSARY_EXPAND → TN_GENERATE → TN_DEDUP → ASSEMBLE. When the faithfulness
+GLOSSARY_EXPAND → CHARACTER_UPDATE → TN_GENERATE → TN_DEDUP → ASSEMBLE. When the faithfulness
 reviewer rejects a chapter, it names the lines at fault (`Line N: ...`, with
 a severity per line). If the critical and major ones are a handful of real
 lines -- at most `patch_max_lines` and `patch_max_fraction` of the chapter,

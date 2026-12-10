@@ -724,7 +724,9 @@ def make_gate_chat(terms_responses: list[list[dict]]):
     queue = list(terms_responses)
 
     def fake(project_dir, cfg, job, prompt, json_schema=None, max_tokens=None,
-            chapter=None):
+            chapter=None, arbitration=None):
+        if job == "characters":
+            return json.dumps({"updates": []})
         if "verdict" in prompt:
             return json.dumps({"verdict": "SUCCESS", "reasons": []},
                               ensure_ascii=False)
@@ -820,7 +822,7 @@ def case_12_merge_category_coercion() -> None:
 
     def fake_chat_factory(merged: dict):
         def fake(project_dir, cfg, job, prompt, json_schema=None,
-                 max_tokens=None, chapter=None):
+                 max_tokens=None, chapter=None, arbitration=None):
             return json.dumps(merged, ensure_ascii=False)
         return fake
 

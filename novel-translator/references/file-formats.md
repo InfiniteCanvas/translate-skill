@@ -1788,7 +1788,16 @@ made while a chapter is in flight is never overwritten:
   re-appended, and a reason names the deletion. A file that vanished mid-chapter
   while the snapshot was non-empty writes nothing rather than resurrecting a
   partial sheet. A `changed` guard means a chapter whose every change was rejected
-  by a concurrent edit neither reformats the file nor moves its mtime.
+  by a concurrent edit neither reformats the file nor moves its mtime. The file is
+  **re-read immediately before the write**, so an edit landing between the first
+  read and the write aborts the flush (`characters.json changed during the flush
+  - wrote nothing`) instead of being overwritten, and an unreadable file at that
+  moment aborts too. A reason that names a source means that source was NOT
+  written; a reason containing `wrote nothing` means nothing was written, which is
+  what the stage's `[ok] characters: N updated` line counts from. The stage wraps
+  the flush itself, so a failed write (`characters.json could not be written (...) -
+  wrote nothing`) warns rather than failing the chapter, and never masks a
+  propagating `client.LLMFatal`.
 
 **Rendering.** `render_section()` builds the injected block: the header
 `[Character Voices]`, one line per matched character —
@@ -2503,7 +2512,7 @@ For `CHAPTER_0001.md` the pipeline creates:
 | `CHAPTER_0001.state.json` | pipeline state: `{"stage", "attempt", "title", "lines", "chunks": [[...], ...] or null, "feedback": [...], "notes": [...], "rejected": [...], "term_declines": [[...], ...], "glossary_fixed": [...], "patch_attempts": 0, "patch": {"targets": [...], "issues": [...], "feedback_mark": 0} (only while a patch is pending), "patch_feedback_mark": 0 (only between a splice and the patched draft's FAITH verdict), "updated_at", "pipeline"}` — `pipeline` is the state-schema version; `title`/`lines` hold the draft translation (crash-resume past TRANSLATE); `chunks` holds per-part TRANSLATE progress (below); `term_declines` is the history of declined pinned terms the whipsaw detector reads, one entry per FAITH-failed full attempt; `glossary_fixed` lists the sources already auto-retired so a resumed chapter cannot retire twice; `patch_attempts` counts the patches applied in the current full attempt; `patch` is the pending PATCH job (below); `patch_feedback_mark` is where `feedback` is truncated once the patched draft is judged (below) |
 
 `stage` is one of `TRANSLATE, VALIDATE, BALANCE, FAITH, PATCH,
-GLOSSARY_EXPAND, TN_GENERATE, TN_DEDUP, ASSEMBLE`. `feedback` accumulates everything the gates
+GLOSSARY_EXPAND, CHARACTER_UPDATE, TN_GENERATE, TN_DEDUP, ASSEMBLE`. `feedback` accumulates everything the gates
 rejected (faithfulness reasons, including genuine term drift flagged by
 balance signals) and is re-injected into every retry prompt — except the
 reasons a patch addressed, which are dropped once the patched draft's FAITH review returns a verdict (below). `rejected` holds
@@ -2870,7 +2879,13 @@ renders the trained `[Background Information]` frame (`novel_info.background`,
 else legacy `style_profile.background`, else empty; the rolling story recap
 from `story_state.json` — the previous chapter's entry — next; plus the
 previous chunk's final lines for chunks 2+; the section is empty when no
-background or recap is set and the chunk has no predecessor).
+background or recap is set and the chunk has no predecessor). When
+`characters_enabled` is true and a character matches the chapter, a
+`[Character Voices]` block is appended as the LAST part of the
+`[Background Information]` frame on the TRANSLATE, FAITH and PATCH prompts only — one line per matched character (name, source and
+aliases, pronouns, voice, address forms) plus one prompt-agnostic guidance line;
+it never reaches GLOSSARY_EXPAND, CHARACTER_UPDATE or TN_GENERATE, and with no
+match the prompt bytes are unchanged.
 
 **Whole-chapter translation**: only the OUTPUT is constrained. Two distinct
 caps, since v012:
@@ -3000,6 +3015,10 @@ NOT blaming it is a real failure and stays on the retry ladder.
   (`templates/recap.md`): at most 120 words, target language, third
   person; recorded once per chapter after ASSEMBLE and read back as the
   next chapter's `{{previous_recap}}`
+- CHARACTER_UPDATE → `{"updates": [{"source", "aliases": [str], "name", "pronouns", "voice", "address_forms": {str: str}}]}` —
+  advisory per-chapter character-sheet extraction; `source` is the only required
+  field, `name` is pinned to an exact glossary match, and the merge never fails
+  a chapter (see § characters.json).
 - TN_GENERATE → `{"notes": [{"line": int, "term": str, "note": str, "category": "cultural"|"idiom"|"wordplay"|"honorific"|"unit"|"other", "threshold": "high"|"low"}]}` —
   the threshold is the model's self-assessed comprehension judgment
   (Hy-MT2's cultural-adaptation pattern); entries marked `"low"` are discarded

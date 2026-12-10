@@ -128,6 +128,8 @@ def default_patch(n: int, targets: list[int], rejected: dict[int, str]):
 
 
 def sniff(job: str, prompt: str) -> str:
+    if job == "characters":
+        return "characters"
     if "[FIX] i=" in prompt and "### Reviewer Issues" in prompt:
         return "patch"
     if job == "reviewer" and '"verdict"' in prompt:
@@ -155,6 +157,8 @@ def fix_rejected(prompt: str) -> dict[int, str]:
 
 
 def canned(kind: str, prompt: str) -> str:
+    if kind == "characters":
+        return json.dumps({"updates": []})
     if kind == "recap":
         return json.dumps({"recap": "Mock recap of the story so far."})
     if kind == "cleanup":
@@ -354,13 +358,13 @@ def case_1_patch_success() -> None:
               res.exc is None and res.outcome == "translated", f"{res.outcome} {res.exc!r}")
         kinds = [c["kind"] for c in fake.calls]
         check("1b success: no second TRANSLATE call, one PATCH between two FAITH",
-              kinds == ["translate", "faith", "patch", "faith", "terms", "notes",
-                        "recap"], f"{kinds}")
+              kinds == ["translate", "faith", "patch", "faith", "terms", "characters",
+                        "notes", "recap"], f"{kinds}")
         stages = [e["stage"] for e in begins(events)]
         check("1c success: the stage-begin sequence runs PATCH then re-verifies",
               stages == ["TRANSLATE", "VALIDATE", "BALANCE", "FAITH", "PATCH",
                          "VALIDATE", "BALANCE", "FAITH", "GLOSSARY_EXPAND",
-                         "TN_GENERATE", "TN_DEDUP", "ASSEMBLE"], f"{stages}")
+                         "CHARACTER_UPDATE", "TN_GENERATE", "TN_DEDUP", "ASSEMBLE"], f"{stages}")
         idx = next((k for k, e in enumerate(events)
                     if e.get("event") == "patch_applied"), None)
         after = [e["stage"] for e in begins(events[idx:])] if idx is not None else []

@@ -115,7 +115,7 @@ def run(proj: Path, chat, consensus_chat=None, **kwargs):
     orig_consensus = consensus.chat
 
     def consensus_stub(project_dir, cfg, job, prompt, json_schema=None,
-                       max_tokens=None, chapter=None):
+                       max_tokens=None, chapter=None, arbitration=None):
         assert job == "verify", f"unexpected consensus job: {job}"
         verify_prompts.append(prompt)
         return consensus_chat(prompt, chapter)
@@ -146,7 +146,9 @@ def reviewer_script(verdicts: list[tuple[bool, list[str]]]):
     calls = {"reviewer": 0}
 
     def chat(project_dir, cfg, job, prompt, json_schema=None, max_tokens=None,
-             chapter=None):
+             chapter=None, arbitration=None):
+        if job == "characters":
+            return json.dumps({"updates": []})
         if "verdict" in prompt and '"terms"' not in prompt:
             i = calls["reviewer"]
             calls["reviewer"] += 1
@@ -258,7 +260,7 @@ def case_b_whipsaw_stops_the_loop() -> None:
         calls = {"n": 0}
 
         def chat(project_dir, cfg, job, prompt, json_schema=None,
-                 max_tokens=None, chapter=None):
+                 max_tokens=None, chapter=None, arbitration=None):
             if "verdict" in prompt and '"terms"' not in prompt:
                 return json.dumps({"verdict": "FAILURE",
                                    "reasons": ["the review rejects this rendering"]},
@@ -385,7 +387,7 @@ def case_e_whipsaw_exempts_a_just_retired_term() -> None:
         calls = {"n": 0}
 
         def chat(project_dir, cfg, job, prompt, json_schema=None,
-                 max_tokens=None, chapter=None):
+                 max_tokens=None, chapter=None, arbitration=None):
             if "verdict" in prompt and '"terms"' not in prompt:
                 return json.dumps({"verdict": "FAILURE",
                                    "reasons": ["the review rejects this rendering"]},

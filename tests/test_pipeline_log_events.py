@@ -96,7 +96,7 @@ def make_project(root: Path, chapters: int = 1, auto_epub: bool = False) -> None
 
 
 def fake_chat(project_dir, cfg, job, prompt, json_schema=None,
-              max_tokens=None, chapter=None):
+              max_tokens=None, chapter=None, arbitration=None):
     """Canned answers, classified BY PROMPT CONTENT like the mock server.
     `fails` forces a stage to reject so the gate path is exercised."""
     import re
@@ -161,7 +161,7 @@ def tier2(root: Path, stem: str, event: str) -> list[dict]:
 
 
 def case_1_lifecycle() -> None:
-    """One chapter_start and one chapter_end, fully populated, and the eight
+    """One chapter_start and one chapter_end, fully populated, and the nine
     stages bracketed begin/end in order."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td) / "p"
@@ -312,7 +312,7 @@ def case_4_crash() -> None:
         reset()
 
         def boom(project_dir, cfg, job, prompt, json_schema=None,
-                 max_tokens=None, chapter=None):
+                 max_tokens=None, chapter=None, arbitration=None):
             raise pipeline.PipelineError("boom")
 
         pipeline._chat = boom

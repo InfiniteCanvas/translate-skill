@@ -1,10 +1,12 @@
 """Staged, resumable translation pipeline for novel chapters.
 
 Per-chapter stages: TRANSLATE -> VALIDATE -> BALANCE -> FAITH -> PATCH ->
-GLOSSARY_EXPAND -> TN_GENERATE -> TN_DEDUP -> ASSEMBLE. Glossary expansion
-runs only after the faithfulness gate accepts the translation, so terms from
-rejected attempts never enter the glossary; drift-signal retirements decided
-in BALANCE are likewise applied only on the accepted attempt.
+GLOSSARY_EXPAND -> CHARACTER_UPDATE -> TN_GENERATE -> TN_DEDUP -> ASSEMBLE.
+Glossary expansion runs only after the faithfulness gate accepts the
+translation, so terms from rejected attempts never enter the glossary;
+drift-signal retirements decided in BALANCE are likewise applied only on the
+accepted attempt. CHARACTER_UPDATE is advisory: one extraction call merges
+into the project's characters.json, and a failure there never costs a chapter.
 
 PATCH runs only on a FAITH rejection whose defects are confined to a few
 line-anchored issues (_select_patch_targets): it re-translates just those
@@ -58,7 +60,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from lib import assemble, autobuild, balance, client, config, consensus, findings, glossary, logger, project, story, styles, tn, vcs
+from lib import assemble, autobuild, balance, characters, client, config, consensus, findings, glossary, logger, project, story, styles, tn, vcs
 from lib.errors import PipelineError as _PipelineError
 
 STAGES = (
@@ -68,6 +70,7 @@ STAGES = (
     "FAITH",
     "PATCH",
     "GLOSSARY_EXPAND",
+    "CHARACTER_UPDATE",
     "TN_GENERATE",
     "TN_DEDUP",
     "ASSEMBLE",
@@ -112,6 +115,33 @@ TERMS_SCHEMA: dict[str, Any] = {
         }
     },
     "required": ["terms"],
+    "additionalProperties": False,
+}
+
+CHARACTER_UPDATE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "updates": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "source": {"type": "string"},
+                    "aliases": {"type": "array", "items": {"type": "string"}},
+                    "name": {"type": "string"},
+                    "pronouns": {"type": "string"},
+                    "voice": {"type": "string"},
+                    "address_forms": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                    },
+                },
+                "required": ["source"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["updates"],
     "additionalProperties": False,
 }
 
@@ -509,9 +539,10 @@ def _feedback_section(feedback: list[str], rejected_lines: list[str] | None,
 def background_section(*parts: str) -> str:
     """Render the Hy-MT2 [Background Information] frame; empty when there
     is nothing to say (keeps templates clean for unprofiled projects).
-    Parts order: novel background, rolling story recap, then the caller's
-    extra (the chunk-tail continuity note), so the recap reaches every
-    prompt that fills {{background_section}}. Parts are used verbatim --
+    Parts order: novel background, rolling story recap, the caller's extra
+    (neighbor block, the chunk-tail continuity note) and finally the
+    contextual [Character Voices] block, so the recap reaches every prompt
+    that fills {{background_section}}. Parts are used verbatim --
     nothing is stripped here (story.py returns recaps unstripped, and a
     .strip() inside would change prompt bytes); empty parts drop out."""
     kept = [p for p in parts if p]
@@ -2111,6 +2142,12 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
 
     max_attempts = int(_cfg_value(cfg, "max_attempts"))
     g = glossary.load(project_dir)
+    try:
+        characters_enabled = bool(_cfg_value(cfg, "characters_enabled"))
+    except Exception:
+        characters_enabled = bool(config.DEFAULTS["characters_enabled"])
+    char_data, char_reason = (characters.read(project_dir) if characters_enabled
+                              else (characters.empty(), None))
 
     novel_info = project.load_novel_info(project_dir)
     style_summary, _style_tier = styles.resolve_style(project_dir, novel_info)
@@ -2257,6 +2294,13 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
         count_attempt = True
         pairs = glossary.contextual(g, body_for_counts, int(_cfg_value(cfg, "contextual_glossary_cap")))
         glossary_str = glossary.render_contextual(pairs)
+        try:
+            char_cap = int(_cfg_value(cfg, "contextual_characters_cap"))
+        except Exception:
+            char_cap = int(config.DEFAULTS["contextual_characters_cap"])
+        char_pairs = (characters.contextual(char_data, body_for_counts, char_cap)
+                      if characters_enabled else [])
+        char_section = characters.render_section(char_pairs)
         failed_stage: str | None = None
         patch_escalated = False
         start_idx = _STAGE_IDX.get(state["stage"], _STAGE_IDX["TRANSLATE"])
@@ -2307,7 +2351,8 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                     numbered = [{"i": lo + j + 1, "t": ln} for j, ln in enumerate(chunk)]
                     if k == 0 or not tlines:
                         chunk_background = background_section(
-                            novel_background, recap_section, neighbor_section
+                            novel_background, recap_section, neighbor_section,
+                            char_section
                         )
                     else:
                         tail = [ln for ln in tlines if ln.strip()][-2:]
@@ -2318,7 +2363,7 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                         )
                         chunk_background = background_section(
                             novel_background, recap_section, neighbor_section,
-                            continuity.strip()
+                            continuity.strip(), char_section
                         )
                     chunk_ctx = build_ctx(
                         [],
@@ -2531,7 +2576,8 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                 faith_extra = {
                     "balance_signals_section": balance_signals_section(),
                     "background_section": background_section(
-                        novel_background, recap_section, neighbor_section
+                        novel_background, recap_section, neighbor_section,
+                        char_section
                     ),
                 }
                 if faith_anchored:
@@ -2705,7 +2751,7 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                         extra={
                             "glossary": glossary.render_contextual(window_pairs),
                             "background_section": background_section(
-                                novel_background, recap_section),
+                                novel_background, recap_section, char_section),
                             "speech_section": _patch_speech_section(
                                 source_lines, targets),
                             "issues_block": _render_patch_issues(
@@ -2781,6 +2827,66 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
             finally:
                 _save_glossary_changes(project_dir, g, before)
             stage_exit("GLOSSARY_EXPAND", _t0)
+
+        if (failed_stage is None and start_idx <= _STAGE_IDX["CHARACTER_UPDATE"]
+                and characters_enabled):
+            _t0 = stage_enter("CHARACTER_UPDATE")
+            advance("CHARACTER_UPDATE")
+            if char_reason is not None and not char_data.get("characters"):
+                print(f"{tag} [warn] skipped character update: {char_reason}")
+            else:
+                if char_reason is not None:
+                    print(f"{tag} [warn] {char_reason}")
+                before_chars = characters.snapshot(char_data)
+                modified: set[str] = set()
+                flush_reasons: list[str] = []
+                try:
+                    tpl_character_extract = _load_template(templates_dir, "character_extract.md")
+                    max_updates = int(_cfg_value(cfg, "max_character_updates"))
+                    prompt = fill(
+                        tpl_character_extract,
+                        {**build_ctx(lines, extra={"known_characters": characters.render_known(char_pairs)}),
+                         "max_character_updates": str(max_updates)},
+                        "character_extract.md",
+                    )
+                    resp = _chat(project_dir, cfg, "characters", prompt,
+                                 json_schema=CHARACTER_UPDATE_SCHEMA,
+                                 chapter=file, arbitration="characters")
+                    resp_data = client.extract_json(resp)
+                    updates = resp_data.get("updates") if isinstance(resp_data, dict) else None
+                    if not isinstance(updates, list):
+                        raise ValueError("expected an 'updates' array")
+                    char_data, modified, skipped = characters.apply_updates(
+                        char_data, updates, file, g, max_updates=max_updates)
+                    for reason in skipped:
+                        print(f"{tag} [warn] skipped character update: {reason}")
+                    log_result("character_update", proposed=len(updates),
+                               applied=sorted(modified), skipped=skipped)
+                except client.LLMFatal:
+                    raise
+                except Exception as exc:
+                    print(f"{tag} [warn] character extraction failed - continuing: "
+                          f"{type(exc).__name__}: {exc}")
+                finally:
+                    try:
+                        flush_reasons = characters.save_diff(
+                            project_dir, char_data, before_chars, modified)
+                    except Exception as exc:
+                        flush_reasons = [
+                            f"characters.json could not be written "
+                            f"({type(exc).__name__}: {exc}) - wrote nothing"]
+                    for reason in flush_reasons:
+                        print(f"{tag} [warn] {reason}")
+                written = set() if any("wrote nothing" in r for r in flush_reasons) else {
+                    s for s in modified
+                    if not any(r in (f"characters: kept your edit to {s}",
+                                     f"characters: kept your deletion of {s}",
+                                     f"characters: {s} is no longer in the sheet - skipped")
+                               for r in flush_reasons)}
+                if written:
+                    print(f"{tag} [ok] characters: {len(written)} updated "
+                          f"({', '.join(sorted(written))})")
+            stage_exit("CHARACTER_UPDATE", _t0)
 
         if failed_stage is None and start_idx <= _STAGE_IDX["TN_GENERATE"]:
             _t0 = stage_enter("TN_GENERATE")

@@ -441,7 +441,28 @@ sorted by frequency):
    accepted, never from a rejected one (a chapter that ends needs-review
    adds no terms). BALANCE's deferred retirements are applied here first,
    on the same acceptance gate.
-6. **TN_GENERATE / TN_DEDUP** — the `annotator` provider proposes translation
+6. **CHARACTER_UPDATE** — the `characters` provider proposes additions and
+   material updates to the project's `characters.json` (canonical source name,
+   aliases, English name, pronouns, a ≤160-char voice note, pairwise address
+   forms), merged by `source` without overwriting a concurrent manual edit.
+   The characters matching the chapter ride the TRANSLATE / FAITH / PATCH
+   prompts as a `[Character Voices]` block. It is **advisory**: a malformed
+   response, an unreadable sheet or a provider outage only warns and the
+   chapter proceeds; only a permanent provider refusal (`LLMFatal`) stops the
+   run. Runs only on the accepted attempt; `characters_enabled: false` removes
+   the stage, the call and the block entirely. The job inherits the GLOSSARY
+   job's blocks when unauthored. Console: `[ok] characters: N updated (<sources>)`
+   (only the entries the flush actually wrote), `[warn] skipped character
+   update: <reason>` (an unreadable sheet at entry, or a malformed / over-cap
+   row), `[warn] characters.json: <reason>` (a readable sheet with ignored
+   malformed or duplicate entries), `[warn] character extraction failed -
+   continuing: <Type>: <msg>`, and `[warn] characters: kept your edit to
+   <source>` / `[warn] characters: kept your deletion of <source>` when a
+   concurrent manual change wins; `[warn] characters.json unreadable at flush
+   (...) - wrote nothing` / `[warn] characters.json changed during the flush -
+   wrote nothing` / `[warn] characters.json could not be written (...) - wrote
+   nothing` when the flush itself declines or fails.
+7. **TN_GENERATE / TN_DEDUP** — the `annotator` provider proposes translation
    notes with line indices, glossary-aware (the prompt pins the glossary's
    deliberate renderings so transliterated or nuance-dropping renderings get
    a note for what the source term literally carries) and categorized
@@ -462,7 +483,7 @@ sorted by frequency):
    `[CHAPTER_NNNN] [ok] notes: K kept (cats); D dropped (reasons) -> notes/<stem>.dropped.json`
    (`0 kept` omits the parenthetical; a zero-drop chapter ends at the kept
    clause).
-7. **ASSEMBLE** — write `translated/CHAPTER_NNNN.md` as clean markdown (no
+8. **ASSEMBLE** — write `translated/CHAPTER_NNNN.md` as clean markdown (no
    footnote markers, no notes section) plus the `notes/<stem>.json` sidecar
    carrying the kept notes; auto-promote. The manifest status update is
    best-effort: after retrying through Windows file-lock contention
@@ -480,8 +501,8 @@ sorted by frequency):
    its review errors, the original reasons stay for the full retry.
 
 **Multi-model consensus**: every provider call the pipeline makes —
-TRANSLATE, FAITH, PATCH, GLOSSARY_EXPAND, the glossary merge/cleanup judgments,
-TN_GENERATE, and the recap below — goes through the job's provider array
+TRANSLATE, FAITH, PATCH, GLOSSARY_EXPAND, CHARACTER_UPDATE, the glossary
+merge/cleanup judgments, TN_GENERATE, and the recap below — goes through the job's provider array
 in `config.json` (PATCH is a `translator` call, merged through
 `consensus_patch.md` instead of `consensus_translator.md` because its
 candidates are line patches with no title). A single-block job makes exactly one call; a job with
@@ -511,6 +532,14 @@ arbitrator set to 65536 still merges full-size candidates), so a provider block
 whose endpoint would reject the result should declare `max_tokens_limit` — its
 hard ceiling. That key is never overridden, and it also drives the packing
 budget, so chapters are never sized for a response the provider will truncate.
+
+**Character voices**: each accepted chapter also runs one advisory
+`characters`-provider call that merges into a project-owned `characters.json`
+(canonical names, aliases, pronouns, a short voice note, address forms); the
+characters matching the chapter ride the TRANSLATE / FAITH / PATCH prompts as a
+`[Character Voices]` block. A failure there never fails a chapter, and
+`characters_enabled: false` turns the whole feature off (no stage, no call, no
+block, the file is never read). See `references/file-formats.md` § characters.json.
 
 **Rolling story recap**: every chapter also maintains a running "story so
 far" in `story_state.json` (one entry per chapter). After ASSEMBLE, one
@@ -643,7 +672,8 @@ background build too. Builds produce no git commits — `export/`,
 - **Prompts follow the Hy-MT2 model card conventions**: full language names,
   `X translates to "Y"` terminology pairs, structured-data preservation
   rules for the numbered-line protocol, `[Background Information]` context
-  frames (novel background + rolling story recap + previous-chunk tail),
+  frames (novel background + rolling story recap + previous-chunk tail +
+  the contextual `[Character Voices]` block on TRANSLATE/FAITH/PATCH),
   and the cultural-
   adaptation threshold pattern for translation notes. Keep new template
   edits aligned with those patterns.
@@ -990,15 +1020,18 @@ background build too. Builds produce no git commits — `export/`,
 - **New source language**: drop a catalogue JSON with the right `language`
   field into the skill's `assets/catalogues/` (see file-formats.md), pass
   `--source-lang` at init. The pipeline itself is language-agnostic.
-- **Cost/cadence**: a clean chapter costs exactly **5 provider calls** —
+- **Cost/cadence**: a clean chapter costs exactly **6 provider calls** —
   TRANSLATE (one per part on a longer chapter), FAITH, GLOSSARY_EXPAND,
-  TN_GENERATE, and the rolling story recap; every FAITH rejection adds 2
+  CHARACTER_UPDATE, TN_GENERATE, and the rolling story recap (5 with
+  `characters_enabled: false`); every FAITH rejection adds 2
   more — PATCH + FAITH when the rejection is patched (a PATCH prompt carries
   the flagged lines, their context windows and the glossary, background and
   speech guidance for them, so it is far smaller than a TRANSLATE prompt),
   TRANSLATE + FAITH when it takes the full retry — so a chapter that passes
-  on its second review is 7 either way (a patch that escalates adds its
-  PATCH call on top of the full retry). The numbered `{"i", "t"}` FAITH
+  on its second review is 8 either way (a patch that escalates adds its
+  PATCH call on top of the full retry). The CHARACTER_UPDATE call is one per
+  accepted chapter and follows the GLOSSARY job's fan-out width, so its
+  multiplier is per job, not the translator's. The numbered `{"i", "t"}` FAITH
   arrays make each FAITH prompt somewhat larger (roughly 9 tokens even for
   a blank line). The bound: per full attempt at most `patch_max_attempts`
   PATCH calls and `1 + patch_max_attempts` FAITH reviews; per chapter at

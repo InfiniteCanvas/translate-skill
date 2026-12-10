@@ -214,4 +214,28 @@ Three lenses dispatched on `minimax/MiniMax-M3` (effort on), read-only, auditing
 
 ## D3 — P3 pipeline (whole-branch round)
 
-(pending)
+Three lenses dispatched on `minimax/MiniMax-M3` (effort on), read-only, auditing the WHOLE branch (P1+P2+P3) against the pinned §0 goal: **goal-conformance**, **correctness-and-security**, **conventions-and-docs**. All three landed. The goal lens executed **22 live probes** in temp dirs and re-verified every numbered condition against the then-current code, including after the correctness lens's fixes landed mid-audit (it re-read the moved files and re-ran every probe).
+
+**Gate evidence.** P3 pre-audit: `73 passed, 0 failed (73 script(s), 3754 check(s))`, exit 0 ×2. Post-fix: `test_characters` 84, `test_characters_flow` 36 — both exit 0. Final full gate ×2: `73 passed, 0 failed (73 script(s), 3761 check(s))`, exit 0 each.
+
+**Verified clean by execution (no defect):** C1 injection — top-`min(k,cap)` by (count, recency, source) with ranking applied pre-cap, longest-first nesting, no-match TRANSLATE prompt **byte-identical** to feature-off, block reaches TRANSLATE (every part) + FAITH + PATCH and nothing else; C3 — exactly one characters call per accepted chapter including after a PATCH round, zero on a FAITH-rejected chapter, resume-at-`TN_GENERATE` enters the stage **zero** times, unreadable AND wrong-shaped sheets enter, spend no call, warn once, leave the file byte-identical and keep the stage begin/end pair matched, cap rows skipped with a reason, verbatim re-emit writes nothing; C4/C5 — an untouched entry's manual edit survives while the stage's change lands, a malformed ENTRY is dropped with a reason while the good character still injects and the dropped entry stays on disk, `LLMExhausted` absorbed, `LLMFatal` propagates; C6 — 5 vs 6 calls, no stage event, and `characters.read` **never invoked** (proven by monkeypatching it to raise); C7 provider inheritance and arbitrator chain; C8 exactly 6/5; C9 init/migrate matrix. A real 2-block fan-out against dead endpoints still reaches `translated` with exactly one `[warn]`. No prose `#` comment added anywhere in `scripts/**.py`.
+
+### Findings and dispositions (14 distinct; 2 medium, 12 low; no high)
+
+| # | Lens | Finding | Sev | Disposition |
+|---|---|---|---|---|
+| G1 | goal | a failed `characters.json` write escapes the advisory guard and fails the chapter; worse, an exception raised inside the `finally` would REPLACE a propagating `client.LLMFatal` | med | FIXED — the flush is wrapped: a write failure becomes `characters.json could not be written (...) - wrote nothing` and the in-flight exception still propagates. Tests 12a/12b |
+| C1 | conventions | the four new CHARACTER_UPDATE console markers were mirrored in no doc | med | FIXED — SKILL.md stage 6 names every marker shape, including the fifth (`characters.json: <reason>`) |
+| G2 | goal | the post-flush `[ok]` line rebuilt the written set by SUBSTRING matching, so a prefix-named source (`林` vs `林凡`) suppressed another's confirmation | low | FIXED — exact reason-string equality; tests 13a/13b |
+| K1 | correctness | `save_diff`'s read→write window could overwrite an edit landing between them | low | FIXED — the file is re-read immediately before the write and a change aborts the flush; unit 10a/10b |
+| K2 | correctness | the `[ok]` line printed before the flush could claim an update a concurrent edit had discarded | low | FIXED — printed after the flush, counting only entries actually written; flow 5d |
+| K4 | correctness | a non-numeric `contextual_characters_cap` / `characters_enabled` failed the chapter outside every guard | low | FIXED — both reads fall back to `config.DEFAULTS` |
+| K5 | correctness | a verbatim re-emit of an over-long hand-written `voice` silently truncated it and stamped the entry | low | FIXED — the comparison truncates BOTH sides, so a re-emit is not a modification (§0.3) |
+| C3 | conventions | `background_section`'s docstring still named only one caller extra | low | FIXED — names the neighbor/continuity and `[Character Voices]` parts |
+| C4 | conventions | SKILL's "exactly 6 provider calls" omitted the off case | low | FIXED — "(5 with `characters_enabled: false`)" |
+| C5 | conventions | "appended as the LAST part on the … prompts" was literally false | low | FIXED — "LAST part of the `[Background Information]` frame" |
+| G4 | goal | the flush-abort / write-failure markers were not mirrored | low | FIXED — SKILL.md marker list + `file-formats.md` § characters.json |
+| K3 | correctness | model-authored `voice`/`address_forms` text reaches the prompt unfiltered (`_oneline` collapses newlines, so no forged header line, but the marker text survives) and `address_forms` values are uncapped | low | ACCEPTED — the D12 class is already dispositioned (fakes route on `job` first) and the structural risk is bounded by the newline collapse. Follow-up recorded: cap `address_forms` values like `voice` |
+| G3 | goal | a failed consensus fan-out prints literal `[FAIL]` markers while the chapter continues | low | ACCEPTED — pre-existing shared `consensus.py` console vocabulary (the glossary job prints the same); changing it would alter every job's output. Goal condition 5 itself holds (chapter translates, one `[warn]` names the cause) and the trace event already records `fatal: false` |
+
+**D3 closed.** Whole-branch audit complete; the only deviation from the pinned goal (G1) is fixed and tested.

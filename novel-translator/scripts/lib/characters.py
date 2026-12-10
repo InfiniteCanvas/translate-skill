@@ -355,7 +355,7 @@ def apply_updates(data: dict, updates: list, chapter_name: str,
                 and pronouns != old_pronouns:
             new["pronouns"] = pronouns
         voice = _text(row.get("voice"))
-        if voice and voice[:VOICE_MAX] != _text(old.get("voice")):
+        if voice and voice[:VOICE_MAX] != _text(old.get("voice"))[:VOICE_MAX]:
             new["voice"] = voice[:VOICE_MAX]
         old_forms = old.get("address_forms")
         proposed_forms = row.get("address_forms")
@@ -395,16 +395,21 @@ def save_diff(project_dir: Path, data: dict, before: dict[str, dict],
     Prints NOTHING. Re-reads RAW so entries read() dropped survive on disk. A
     concurrent manual edit wins even over an entry the stage touched, and a
     mid-chapter deletion is honoured rather than resurrected. Writes only when
-    something changed.
+    something changed. The file is re-read immediately before the write, so an
+    edit landing between the first read and the write aborts the flush instead
+    of being overwritten. A reason that names a source means that source was
+    NOT written; a reason containing "wrote nothing" means nothing was written.
     """
     if not modified:
         return []
     path = project.paths(project_dir)["characters"]
     try:
-        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+        raw_text: str | None = path.read_text(encoding="utf-8-sig")
+        raw = json.loads(raw_text)
     except FileNotFoundError:
         if before:
             return ["characters.json vanished mid-chapter - wrote nothing"]
+        raw_text = None
         raw = empty()
     except (OSError, ValueError) as exc:
         return [f"characters.json unreadable ({exc}) - wrote nothing"]
@@ -444,6 +449,14 @@ def save_diff(project_dir: Path, data: dict, before: dict[str, dict],
             fresh[i] = entry
             changed = True
     if changed:
+        try:
+            current: str | None = path.read_text(encoding="utf-8-sig")
+        except FileNotFoundError:
+            current = None
+        except OSError as exc:
+            return reasons + [f"characters.json unreadable at flush ({exc}) - wrote nothing"]
+        if current != raw_text:
+            return reasons + ["characters.json changed during the flush - wrote nothing"]
         raw["characters"] = fresh
         save(project_dir, raw)
     return reasons

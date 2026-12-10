@@ -590,6 +590,51 @@ def case_9_delta_regressions() -> None:
           f"reasons={reasons}")
 
 
+def case_10_flush_window() -> None:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        data = sheet(entry("甲", voice="old"))
+        write_sheet(root, data)
+        before = characters.snapshot(data)
+        data, modified, _ = characters.apply_updates(
+            data, [{"source": "甲", "voice": "new"}], "CHAPTER_0002.md")
+        real_index = characters._first_index
+        fired: list[int] = []
+
+        def racing(entries):
+            if not fired:
+                fired.append(1)
+                disk = read_disk(root)
+                disk["characters"][0]["voice"] = "landed in the window"
+                write_sheet(root, disk)
+            return real_index(entries)
+
+        characters._first_index = racing
+        try:
+            reasons = characters.save_diff(root, data, before, modified)
+        finally:
+            characters._first_index = real_index
+        after = read_disk(root)
+        check("10a an edit landing between the read and the write aborts the "
+              "flush instead of being overwritten",
+              after["characters"][0]["voice"] == "landed in the window"
+              and any("changed during the flush" in r for r in reasons),
+              f"after={after} reasons={reasons}")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        data = sheet(entry("甲", voice="old"))
+        write_sheet(root, data)
+        before = characters.snapshot(data)
+        data, modified, _ = characters.apply_updates(
+            data, [{"source": "甲", "voice": "new"}], "CHAPTER_0002.md")
+        reasons = characters.save_diff(root, data, before, modified)
+        after = read_disk(root)
+        check("10b an undisturbed flush still writes",
+              after["characters"][0]["voice"] == "new" and reasons == [],
+              f"after={after} reasons={reasons}")
+
+
 def main() -> int:
     if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -603,6 +648,7 @@ def main() -> int:
     case_7_paths()
     case_8_regressions()
     case_9_delta_regressions()
+    case_10_flush_window()
 
     print(f"\n{PASSED} passed, {len(FAILED)} failed")
     if FAILED:

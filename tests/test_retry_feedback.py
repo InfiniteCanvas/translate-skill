@@ -118,8 +118,10 @@ def make_fake_chat(calls: list[dict], verdicts: list[tuple[str, list[str]]]):
     answers from the scripted verdict queue / canned role responses."""
 
     def fake(project_dir, cfg, job, prompt, json_schema=None, max_tokens=None,
-            chapter=None):
+            chapter=None, arbitration=None):
         calls.append({"job": job, "prompt": prompt})
+        if job == "characters":
+            return json.dumps({"updates": []})
         if "verdict" in prompt:
             verdict, reasons = verdicts.pop(0)
             return json.dumps({"verdict": verdict, "reasons": reasons},
@@ -262,13 +264,14 @@ def case_5_retry_then_success() -> None:
             pipeline._chat = orig
         check("5a retry: run_chapter returns 'translated'",
               exc is None and outcome == "translated", f"exc={exc!r}")
-        kinds = [sniff(c["prompt"]) for c in calls]
-        check("5b retry: exactly 7 model calls",
-              len(calls) == 7, f"kinds={kinds}")
+        kinds = ["characters" if c["job"] == "characters" else sniff(c["prompt"])
+                 for c in calls]
+        check("5b retry: exactly 8 model calls",
+              len(calls) == 8, f"kinds={kinds}")
         check("5c retry: sequence translate->verdict->translate->verdict"
-              "->terms->notes->recap",
+              "->terms->characters->notes->recap",
               kinds == ["translate", "verdict", "translate", "verdict",
-                        "terms", "notes", "recap"], f"kinds={kinds}")
+                        "terms", "characters", "notes", "recap"], f"kinds={kinds}")
         check("5d retry: verdict called twice",
               kinds.count("verdict") == 2, f"kinds={kinds}")
         check("5e retry: attempt 1 translate prompt has no rejected NOTE",

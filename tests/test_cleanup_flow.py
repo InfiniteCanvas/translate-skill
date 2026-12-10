@@ -113,7 +113,7 @@ def capture(fn, *args, **kwargs):
 
 
 def fake_chat(project_dir, cfg, job, prompt, json_schema=None, max_tokens=None,
-              chapter=None):
+              chapter=None, arbitration=None):
     """pipeline._chat replacement (mock_server.py prompt sniffing). Branch
     conditions and their order are load-bearing: the QUOTED '"notes"' /
     '"note"' forms must precede everything else that could match a notes
@@ -126,6 +126,8 @@ def fake_chat(project_dir, cfg, job, prompt, json_schema=None, max_tokens=None,
     rendering is what makes the target-side count zero and trips the drift
     signal. The recap answer is non-blank because story.py rejects blank."""
 
+    if job == "characters":
+        return json.dumps({"updates": []})
     if "verdict" in prompt:
         return json.dumps({"verdict": "SUCCESS", "reasons": []},
                           ensure_ascii=False)
@@ -195,6 +197,7 @@ EXPECTED_OUTPUT = (
     "[CHAPTER_0001] [init] FAITH (attempt 1)\n"
     "[CHAPTER_0001] [init] GLOSSARY_EXPAND (attempt 1)\n"
     + RETIRED_LINE +
+    "[CHAPTER_0001] [init] CHARACTER_UPDATE (attempt 1)\n"
     "[CHAPTER_0001] [init] TN_GENERATE (attempt 1)\n"
     "[CHAPTER_0001] [init] TN_DEDUP (attempt 1)\n"
     "[CHAPTER_0001] [ok] notes: 0 kept\n"
@@ -227,7 +230,7 @@ def case_cleanup_flow() -> None:
               RETIRED_LINE in out, f"out={out!r}")
         check("1c run: the translated summary line printed",
               "[CHAPTER_0001] [ok] translated ->" in out, f"out={out!r}")
-        check("1d run: full deterministic console output (12 lines: every "
+        check("1d run: full deterministic console output (13 lines: every "
               "stage announces itself, the retired line inside GLOSSARY_EXPAND, "
               "before TN_GENERATE)",
               out == EXPECTED_OUTPUT, f"out={out!r}")
@@ -321,7 +324,7 @@ def case_truncated_retry_cap() -> None:
         orig = pipeline._chat
 
         def fake(project_dir, cfg, job, prompt, json_schema=None,
-                 max_tokens=None, chapter=None):
+                 max_tokens=None, chapter=None, arbitration=None):
             if job == "translator":
                 calls.append(max_tokens)
                 if len(calls) == 1:
@@ -412,7 +415,7 @@ def case_zero_line_source() -> None:
         orig = pipeline._chat
 
         def fake(project_dir, cfg, job, prompt, json_schema=None,
-                 max_tokens=None, chapter=None):
+                 max_tokens=None, chapter=None, arbitration=None):
             llm_calls.append(job)
             raise AssertionError("LLM called for an empty source chapter")
 

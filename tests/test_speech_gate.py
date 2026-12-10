@@ -86,7 +86,9 @@ PROMPTS: list[str] = []
 
 
 def fake_chat(project_dir, cfg, job, prompt, json_schema=None,
-              max_tokens=None, chapter=None):
+              max_tokens=None, chapter=None, arbitration=None):
+    if job == "characters":
+        return json.dumps({"updates": []})
     PROMPTS.append(prompt)
     numbered = [int(n) for n in re.findall(r'"i":\s*(\d+)', prompt)]
     wanted = sorted(set(numbered)) or [1]
@@ -165,7 +167,7 @@ def case_a_report_tier_finding_is_recorded() -> None:
         original = fake_chat
 
         def quoting_chat(project_dir, cfg, job, prompt, json_schema=None,
-                         max_tokens=None, chapter=None):
+                         max_tokens=None, chapter=None, arbitration=None):
             numbered = [int(n) for n in re.findall(r'"i":\s*(\d+)', prompt)]
             wanted = sorted(set(numbered)) or [1]
             if '"lines"' in prompt and '"title"' in prompt:

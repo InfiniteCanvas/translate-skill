@@ -89,7 +89,9 @@ def fake_chat(concurrent_edit):
     the race the fix is about. The rest of the jobs answer in the
     established shapes."""
     def chat(project_dir, cfg, job, prompt, json_schema=None, max_tokens=None,
-             chapter=None):
+             chapter=None, arbitration=None):
+        if job == "characters":
+            return json.dumps({"updates": []})
         if "verdict" in prompt and '"terms"' not in prompt:
             return json.dumps({"verdict": "SUCCESS", "reasons": []})
         if '"notes"' in prompt or '"note"' in prompt:
