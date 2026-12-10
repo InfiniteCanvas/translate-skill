@@ -19,7 +19,7 @@ class LLMFatal(LLMError, _PipelineError):
 
     Two things make it fatal rather than merely failed:
 
-    * `PipelineError` in the bases. Every stage guard in `pipeline.py` is
+    * `PipelineError` in the bases. Every stage guard in the pipeline package is
       written as `except PipelineError: raise` immediately before its broad
       `except Exception`, so this rides the codebase's existing fatal channel
       through all of them with no edits to any of them. It is the ONLY safe way

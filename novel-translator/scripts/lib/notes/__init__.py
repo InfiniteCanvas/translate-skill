@@ -6,12 +6,10 @@ production caller and test resolves names on the defining submodule object
 (notes.tn, notes.recheck); this facade is never a
 call site.
 
-Re-exports resolve lazily (PEP 562 module __getattr__): an eager facade
-would import recheck at package init, and recheck
-name-binds fill from lib.pipeline at import time while pipeline itself
-imports notes.tn (and ebook.epub imports notes.tn) -- a circular import
-through a partially initialized pipeline. Lazy resolution keeps package init
-side-effect-free in every import order.
+Re-exports resolve lazily (PEP 562 module __getattr__), the uniform facade
+mechanism across the domain packages: package init stays side-effect-free
+and cycle-safe in every import order, whichever submodule a caller imports
+first.
 """
 
 from importlib import import_module

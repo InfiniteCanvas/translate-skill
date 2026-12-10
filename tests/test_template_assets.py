@@ -10,7 +10,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import pipeline
+from lib.pipeline import templates
 
 PASSED = 0
 FAILED: list[str] = []
@@ -30,7 +30,7 @@ def case_every_shipped_template_records_its_current_revision() -> None:
     """Every shipped template's CURRENT bytes must be one of the revisions
     assets/templates/.history.json records under that template's name.
 
-    Both readers of the history -- pipeline._shipped_revisions, which decides
+    Both readers of the history -- templates._shipped_revisions, which decides
     whether a project copy falls through to the skill's, and migration v017,
     which deletes it outright -- match on sha256 alone. A maintainer who edits
     a shipped template and forgets to append its new hash leaves the file
@@ -41,8 +41,8 @@ def case_every_shipped_template_records_its_current_revision() -> None:
 
     The templates are enumerated from the directory, so a template added later
     is checked without anything here being updated."""
-    templates_dir = pipeline._SKILL_TEMPLATES
-    history_path = templates_dir / pipeline.HISTORY_FILE
+    templates_dir = templates._SKILL_TEMPLATES
+    history_path = templates_dir / templates.HISTORY_FILE
     shipped = sorted(templates_dir.glob("*.md"))
 
     check("1a shipped: assets/templates holds .md prompt templates",
@@ -73,7 +73,7 @@ def case_every_shipped_template_records_its_current_revision() -> None:
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         if digest not in {str(rev) for rev in raw[path.name]}:
             unrecorded.append(path.name)
-        if digest not in pipeline._shipped_revisions(path.name):
+        if digest not in templates._shipped_revisions(path.name):
             unread.append(path.name)
         check(f"2-{path.name}: its current sha256 is recorded in .history.json",
               digest in {str(rev) for rev in raw[path.name]},
@@ -83,7 +83,7 @@ def case_every_shipped_template_records_its_current_revision() -> None:
           not missing_key, f"missing={missing_key}")
     check("3b no shipped template's current bytes are unrecorded",
           not unrecorded, f"unrecorded={unrecorded}")
-    check("3c pipeline._shipped_revisions -- the reader _load_template and "
+    check("3c templates._shipped_revisions -- the reader _load_template and "
           "migration v017 both rely on -- agrees for every shipped template",
           not unread, f"unread={unread}")
 

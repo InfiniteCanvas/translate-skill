@@ -11,7 +11,7 @@ markdown, hides line 1 (read_chapter's opening '---', fix.parse_report's
 - project.load_manifest (chapters.json): the entry list survives intact.
 - tn.load_history (tn_history.json): the term map survives intact.
 - tn.load_notes (notes/<stem>.json sidecar): the notes list survives intact.
-- pipeline.load_state (draft/<stem>.state.json): the state dict survives
+- state.load_state (draft/<stem>.state.json): the state dict survives
   with its stage.
 - config.load_config (config.json): the USER value wins over DEFAULTS while
   untouched keys still deep-merge from DEFAULTS and providers normalize.
@@ -33,7 +33,7 @@ markdown, hides line 1 (read_chapter's opening '---', fix.parse_report's
 - migrations.common.sync_templates (drift comparison, BOTH sides): a dest
   whose only difference from the shipped copy is a BOM is not a user edit
   worth a prompt (pinned end-to-end in tests/test_migrate.py case 10).
-- pipeline._load_template (project templates/*.md reads): the template text
+- templates._load_template (project templates/*.md reads): the template text
   comes back with no leading \ufeff.
 - profile.generate_profile (templates/style_profile.md read): the filled
   prompt sent to the profile provider carries no \ufeff.
@@ -82,7 +82,9 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 import translate
-from lib import config, pipeline, project
+from lib import config, project
+from lib.pipeline import state as state_mod
+from lib.pipeline import templates as templates_mod
 from lib.glossary import store as glossary
 from lib.notes import tn
 from lib.review import fix
@@ -192,7 +194,7 @@ def case_1_bom_json_project_files() -> None:
         draft = root / "draft"
         write_bom(draft / "CHAPTER_0001.state.json",
                   json.dumps(state_in, ensure_ascii=False))
-        s, out, exc = capture(pipeline.load_state, draft, "CHAPTER_0001.md")
+        s, out, exc = capture(state_mod.load_state, draft, "CHAPTER_0001.md")
         check("1i state: BOM'd draft state loads with its stage",
               exc is None and s == state_in
               and s is not None and s["stage"] == "FAITH",
@@ -300,7 +302,7 @@ def case_4_load_state_loud_discard() -> None:
         path = draft / "CHAPTER_0001.state.json"
 
         write_lf(path, "{not json")
-        state, out, exc = capture(pipeline.load_state, draft, "CHAPTER_0001.md")
+        state, out, exc = capture(state_mod.load_state, draft, "CHAPTER_0001.md")
         check("4a state: JSON syntax error -> None, no exception",
               exc is None and state is None, f"exc={exc!r} state={state!r}")
         check("4b state: exactly one unreadable warn (JSONDecodeError)",
@@ -309,7 +311,7 @@ def case_4_load_state_loud_discard() -> None:
               f"out={out!r}")
 
         write_lf(path, "[]")
-        state, out, exc = capture(pipeline.load_state, draft, "CHAPTER_0001.md")
+        state, out, exc = capture(state_mod.load_state, draft, "CHAPTER_0001.md")
         check("4c state: non-object document -> None, no exception",
               exc is None and state is None, f"exc={exc!r} state={state!r}")
         check("4d state: the warn names the reason in parentheses (list)",
@@ -318,14 +320,14 @@ def case_4_load_state_loud_discard() -> None:
 
 
 def case_5_pipeline_template_bom() -> None:
-    """pipeline._load_template reads the project's templates/ copy
+    """templates._load_template reads the project's templates/ copy
     BOM-tolerantly. The BOM'd template MUST exist in the project dir -- a
     missing copy falls back to the skill's shipped assets, which would mask
     the fixture."""
     with tempfile.TemporaryDirectory() as td:
         templates = Path(td) / "templates"
         write_bom(templates / "translation.md", "Translate {{source_lang}}.\n")
-        tpl, out, exc = capture(pipeline._load_template, templates, "translation.md")
+        tpl, out, exc = capture(templates_mod._load_template, templates, "translation.md")
         check("5a template: BOM'd project template loads without \\ufeff",
               exc is None and tpl == "Translate {{source_lang}}.\n"
               and "\ufeff" not in tpl,

@@ -91,7 +91,7 @@ def _resolve_template(project_dir: Path, job: str,
 
     The precedence this function implements is `consensus_<job>.md` first and
     `consensus.md` second, where "first" means the per-job name resolves at all:
-    both names go through pipeline._load_template, and only a PipelineError --
+    both names go through templates._load_template, and only a PipelineError --
     neither the project's templates/ nor the skill's assets/templates/ holding
     that name -- falls through to the general one. So the general template is
     reached exactly for a job no per-job template exists for.
@@ -105,14 +105,15 @@ def _resolve_template(project_dir: Path, job: str,
     A project-local `consensus_<job>.md` does win for its own job, under the
     same two-layer overlay every other prompt uses.
     """
-    from lib import pipeline
+    from lib.errors import PipelineError
+    from lib.pipeline import templates
 
     templates_dir = project.paths(project_dir)["templates"]
     job_name = f"{_JOB_TEMPLATE_PREFIX}{arbitration or job}.md"
     try:
-        return pipeline._load_template(templates_dir, job_name), job_name
-    except pipeline.PipelineError:
-        return pipeline._load_template(templates_dir, _CONSENSUS_TEMPLATE), _CONSENSUS_TEMPLATE
+        return templates._load_template(templates_dir, job_name), job_name
+    except PipelineError:
+        return templates._load_template(templates_dir, _CONSENSUS_TEMPLATE), _CONSENSUS_TEMPLATE
 
 
 def _model_label(block: dict) -> str:
@@ -235,7 +236,7 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
     infer it.
 
     Single-block job: one call, meta tagged {"job": job} -- byte-identical
-    trace lines to the old pipeline._chat. Multi-block job: one parallel
+    trace lines to the old pipeline.chat._chat. Multi-block job: one parallel
     call per block (meta tagged {"job": job, "candidate": i, "candidates":
     n}, i 1-based), then one consensus-provider call over the original
     prompt plus all surviving candidates (meta tagged {"job": "consensus",
@@ -350,14 +351,14 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
                 raise preferred
         raise failures[0][1]
 
-    from lib import pipeline
+    from lib.pipeline import templates
     cblock = config.consensus_provider(cfg, job)
     sections = [
         f"### Candidate {i} (model: {_model_label(blocks[i - 1])})\n\n{text}"
         for i, text in survivors
     ]
     template, template_name = _resolve_template(project_dir, job, arbitration)
-    c_prompt = pipeline.fill(
+    c_prompt = templates.fill(
         template,
         {"task_prompt": prompt,
          "candidates_section": "\n\n".join(sections)},

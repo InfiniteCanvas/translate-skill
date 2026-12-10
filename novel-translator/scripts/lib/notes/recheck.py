@@ -29,12 +29,14 @@ import json
 from pathlib import Path
 from typing import Callable
 
-from lib import pipeline, project, replace, vcs
+from lib import project, replace, vcs
 from lib.glossary import store as glossary
 from lib.notes import tn
 from lib.story import recap as story
 from lib.llm import errors as llm_errors, extract as llm_extract
-from lib.pipeline import fill
+from lib.pipeline import schemas, templates, util
+from lib.pipeline import chat as chat_mod
+from lib.pipeline.templates import fill
 
 
 def _recap_part(recap_state: dict, manifest: list[dict], file: str) -> str:
@@ -67,9 +69,9 @@ def make_chat(project_dir: Path, cfg: dict,
     chapter's prompt/response would land in the project bucket with no chapter
     tag to attribute it to."""
     def chat(prompt: str) -> str:
-        return pipeline._chat(
+        return chat_mod._chat(
             project_dir, cfg, "annotator", prompt,
-            json_schema=pipeline.NOTES_SCHEMA, chapter=chapter,
+            json_schema=schemas.NOTES_SCHEMA, chapter=chapter,
         )
     return chat
 
@@ -115,11 +117,11 @@ def recheck_chapters(
     def default_chat_for(chapter: str) -> Callable[[str], str]:
         return make_chat(project_dir, cfg, chapter)
 
-    tpl = pipeline._load_template(paths["templates"], "tn_generate.md")
-    max_notes = int(pipeline._cfg_value(cfg, "max_notes_per_chapter"))
-    gap = int(pipeline._cfg_value(cfg, "tn_gap_chapters"))
-    keep_low = bool(pipeline._cfg_value(cfg, "tn_keep_low_confidence"))
-    glossary_cap = int(pipeline._cfg_value(cfg, "contextual_glossary_cap"))
+    tpl = templates._load_template(paths["templates"], "tn_generate.md")
+    max_notes = int(util._cfg_value(cfg, "max_notes_per_chapter"))
+    gap = int(util._cfg_value(cfg, "tn_gap_chapters"))
+    keep_low = bool(util._cfg_value(cfg, "tn_keep_low_confidence"))
+    glossary_cap = int(util._cfg_value(cfg, "contextual_glossary_cap"))
     g = glossary.load(project_dir)
 
     novel_info = project.load_novel_info(project_dir)
@@ -196,15 +198,15 @@ def recheck_chapters(
         )
 
         recap_part = _recap_part(recap_state, manifest, file)
-        chapter_background = pipeline.background_section(novel_background, recap_part)
+        chapter_background = templates.background_section(novel_background, recap_part)
 
         try:
             do_chat = chat if chat is not None else default_chat_for(file)
             prompt = fill(
                 tpl,
                 {
-                    "source_lang": pipeline._lang_name(cfg.get("source_lang", "")),
-                    "target_lang": pipeline._lang_name(cfg.get("target_lang", "")),
+                    "source_lang": templates._lang_name(cfg.get("source_lang", "")),
+                    "target_lang": templates._lang_name(cfg.get("target_lang", "")),
                     "source_lines": json.dumps(source_lines, ensure_ascii=False),
                     "translation_lines": json.dumps(body_lines, ensure_ascii=False),
                     "background_section": chapter_background,

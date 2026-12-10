@@ -10,7 +10,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline
+from lib import config, errors
+from lib.pipeline import util
 
 PASSED = 0
 FAILED: list[str] = []
@@ -87,35 +88,35 @@ def case_2_get_number_rejects() -> None:
 
 
 def case_3_cfg_value() -> None:
-    """pipeline._cfg_value: same validation as get_number but
+    """util._cfg_value: same validation as get_number but
     PipelineError, keeping the cfg -> DEFAULTS -> missing-key lookup."""
     check("3a _cfg_value: cfg value wins",
-          pipeline._cfg_value({"max_attempts": 7}, "max_attempts") == 7)
+          util._cfg_value({"max_attempts": 7}, "max_attempts") == 7)
     check("3b _cfg_value: DEFAULTS fallback",
-          pipeline._cfg_value({}, "max_attempts")
+          util._cfg_value({}, "max_attempts")
           == config.DEFAULTS["max_attempts"])
     check("3c _cfg_value: float passes (min_term_coverage)",
-          pipeline._cfg_value({"min_term_coverage": 0.5},
+          util._cfg_value({"min_term_coverage": 0.5},
                               "min_term_coverage") == 0.5)
     check("3d _cfg_value: numeric string parses",
-          pipeline._cfg_value({"max_attempts": "2"}, "max_attempts") == 2)
-    exc = raising(pipeline._cfg_value, {"max_attempts": None}, "max_attempts")
+          util._cfg_value({"max_attempts": "2"}, "max_attempts") == 2)
+    exc = raising(util._cfg_value, {"max_attempts": None}, "max_attempts")
     check("3e _cfg_value: None -> PipelineError with the must-be-a-number "
           "text",
-          isinstance(exc, pipeline.PipelineError)
+          isinstance(exc, errors.PipelineError)
           and str(exc) == "config key 'max_attempts' must be a number "
                           "(got None)",
           f"exc={exc!r}")
-    exc = raising(pipeline._cfg_value, {"max_attempts": "many"},
+    exc = raising(util._cfg_value, {"max_attempts": "many"},
                   "max_attempts")
     check("3f _cfg_value: garbage string -> PipelineError",
-          isinstance(exc, pipeline.PipelineError)
+          isinstance(exc, errors.PipelineError)
           and str(exc) == "config key 'max_attempts' must be a number "
                           "(got 'many')",
           f"exc={exc!r}")
-    exc = raising(pipeline._cfg_value, {}, "no_such_key")
+    exc = raising(util._cfg_value, {}, "no_such_key")
     check("3g _cfg_value: missing everywhere -> missing-key PipelineError",
-          isinstance(exc, pipeline.PipelineError)
+          isinstance(exc, errors.PipelineError)
           and str(exc) == "missing config key: no_such_key",
           f"exc={exc!r}")
 
@@ -125,15 +126,15 @@ def case_4_cfg_bool_divergence() -> None:
     tn_keep_low_confidence that way), so unlike get_number a bool passes --
     cross-checked against get_number rejecting the same value."""
     check("4a _cfg_value: bool-key default passes through",
-          pipeline._cfg_value({}, "auto_build_epub")
+          util._cfg_value({}, "auto_build_epub")
           is config.DEFAULTS["auto_build_epub"])
     check("4b _cfg_value: False passes",
-          pipeline._cfg_value({"tn_keep_low_confidence": False},
+          util._cfg_value({"tn_keep_low_confidence": False},
                               "tn_keep_low_confidence") is False)
     check("4c divergence: get_number rejects the bool _cfg_value accepts",
           isinstance(raising(config.get_number, {"k": True}, "k"),
                      ValueError)
-          and pipeline._cfg_value({"k": True}, "k") is True)
+          and util._cfg_value({"k": True}, "k") is True)
 
 
 def case_5_patch_keys() -> None:
@@ -149,25 +150,25 @@ def case_5_patch_keys() -> None:
                             "patch_max_attempts")), "")
     for key, value in shipped.items():
         check(f"5c _cfg_value: {key} falls back to DEFAULTS",
-              pipeline._cfg_value({}, key) == value,
-              f"{pipeline._cfg_value({}, key)!r}")
+              util._cfg_value({}, key) == value,
+              f"{util._cfg_value({}, key)!r}")
     check("5d _cfg_value: a numeric-string fraction parses as a float",
-          pipeline._cfg_value({"patch_max_fraction": "0.25"},
+          util._cfg_value({"patch_max_fraction": "0.25"},
                               "patch_max_fraction") == 0.25)
     check("5e _cfg_value: a numeric-string count parses as an int",
-          pipeline._cfg_value({"patch_max_attempts": "0"},
+          util._cfg_value({"patch_max_attempts": "0"},
                               "patch_max_attempts") == 0
-          and isinstance(pipeline._cfg_value({"patch_max_attempts": "0"},
+          and isinstance(util._cfg_value({"patch_max_attempts": "0"},
                                              "patch_max_attempts"), int))
     for key in shipped:
-        exc = raising(pipeline._cfg_value, {key: "lots"}, key)
+        exc = raising(util._cfg_value, {key: "lots"}, key)
         check(f"5f _cfg_value: garbage {key} -> PipelineError",
-              isinstance(exc, pipeline.PipelineError)
+              isinstance(exc, errors.PipelineError)
               and str(exc) == f"config key '{key}' must be a number (got 'lots')",
               f"exc={exc!r}")
-        exc = raising(pipeline._cfg_value, {key: None}, key)
+        exc = raising(util._cfg_value, {key: None}, key)
         check(f"5g _cfg_value: null {key} -> PipelineError",
-              isinstance(exc, pipeline.PipelineError)
+              isinstance(exc, errors.PipelineError)
               and str(exc) == f"config key '{key}' must be a number (got None)",
               f"exc={exc!r}")
 

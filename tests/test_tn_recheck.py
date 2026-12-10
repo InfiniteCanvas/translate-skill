@@ -68,6 +68,8 @@ sys.path.insert(0, str(SCRIPTS))
 
 from lib import project, vcs
 from lib.notes import recheck as tn_recheck, tn
+from lib.pipeline import chapter
+from lib.pipeline import chat as chat_mod
 
 PASSED = 0
 FAILED: list[str] = []
@@ -507,7 +509,7 @@ def case_11_retry_wipe_sidecar() -> None:
     the dropped-candidates artifact (and not crash -- it once called
     tn.notes_path with the paths DICT where the project dir belongs,
     raising TypeError after the chapter was half-wiped).
-    pipeline.run_range is stubbed so no LLM call happens."""
+    pipeline.chapter.run_range is stubbed so no LLM call happens."""
     import argparse
 
     import translate
@@ -531,7 +533,7 @@ def case_11_retry_wipe_sidecar() -> None:
               "threshold": "low", "reason": "low_threshold"}],
         )
 
-        real_run_range = translate.pipeline.run_range
+        real_run_range = chapter.run_range
 
         def fake_run_range(project_dir, files, cfg, **kwargs):
             # Mirror run_range's contract: prepare runs per chapter, just
@@ -543,14 +545,14 @@ def case_11_retry_wipe_sidecar() -> None:
                     prepare(file)
             return {"translated": [], "needs-review": [], "skipped": []}
 
-        translate.pipeline.run_range = fake_run_range
+        chapter.run_range = fake_run_range
         try:
             code = translate.cmd_retry(
                 argparse.Namespace(failed=False, chapters="CHAPTER_0001.md"),
                 root,
             )
         finally:
-            translate.pipeline.run_range = real_run_range
+            chapter.run_range = real_run_range
 
         check("11a retry wipe: exits 0 without crashing", code == 0,
               f"code={code}")
@@ -863,8 +865,8 @@ def case_14_empty_annotation_guard() -> None:
             root, "CHAPTER_0001.md", ["Line zero body.", "Line one body."],
             [{"line": 0, "term": "旧词", "note": "Old note."}],
         )
-        orig_chat = translate.pipeline._chat
-        translate.pipeline._chat = (
+        orig_chat = chat_mod._chat
+        chat_mod._chat = (
             lambda *a, **k: json.dumps(payload, ensure_ascii=False))
         try:
             outbuf, errbuf = io.StringIO(), io.StringIO()
@@ -876,7 +878,7 @@ def case_14_empty_annotation_guard() -> None:
                     root,
                 )
         finally:
-            translate.pipeline._chat = orig_chat
+            chat_mod._chat = orig_chat
 
         check("14q guard CLI: cmd_tn exits 1 on the failed chapter",
               code == 1, f"code={code}")

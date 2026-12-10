@@ -58,7 +58,7 @@ import openai
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline
+from lib import config, errors, pipeline
 from lib.llm import core as llm_core, errors as llm_errors, openai_backend, probe as llm_probe, retry as llm_retry
 from lib.logs import logger
 
@@ -288,19 +288,19 @@ def case_e_unreadable_bodies_never_raise() -> None:
 
 
 def case_f_the_fatal_channel_rides_pipeline_error() -> None:
-    """The whole mechanism. Every stage guard in pipeline.py is
+    """The whole mechanism. Every stage guard in the pipeline package is
 
         except PipelineError: raise
         except Exception: ...degrade...
 
     so LLMFatal inheriting PipelineError is what stops it from being absorbed
     two or three layers below main(). Verified here rather than assumed: the
-    aliasing in pipeline.py is easy to get backwards (subclassing instead of
+    aliasing in the pipeline facade is easy to get backwards (subclassing instead of
     aliasing inverts the relationship and silently breaks every guard)."""
     check("f1 LLMFatal is an LLMError (existing handlers still work)",
           issubclass(llm_errors.LLMFatal, llm_errors.LLMError), "")
     check("f2 LLMFatal is a pipeline.PipelineError (stage guards pass it through)",
-          issubclass(llm_errors.LLMFatal, pipeline.PipelineError), "")
+          issubclass(llm_errors.LLMFatal, errors.PipelineError), "")
     check("f3 pipeline.PipelineError IS lib.errors.PipelineError (aliased, not subclassed)",
           pipeline.PipelineError is llm_errors._PipelineError, "")
 
@@ -309,7 +309,7 @@ def case_f_the_fatal_channel_rides_pipeline_error() -> None:
     def stage_guard() -> None:
         try:
             raise llm_errors.LLMFatal("dead key")
-        except pipeline.PipelineError:
+        except errors.PipelineError:
             absorbed.append("re-raised by the guard")
         except Exception:
             absorbed.append("SWALLOWED")

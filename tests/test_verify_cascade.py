@@ -38,7 +38,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline, project
+from lib import config, project
+from lib.pipeline import chapter, state
 from lib.glossary import store as glossary, verify
 from lib.review import fix
 from lib.llm import consensus as llm_consensus
@@ -473,8 +474,8 @@ def case_faith_hook_is_wired_and_suppressible() -> None:
     """The pipeline calls the investigation on a FAITH rejection unless the
     caller opted out, and the plumbing that carries that choice exists."""
     import inspect
-    run_src = inspect.signature(pipeline.run_range)
-    chapter_src = inspect.signature(pipeline.run_chapter)
+    run_src = inspect.signature(chapter.run_range)
+    chapter_src = inspect.signature(chapter.run_chapter)
     check("8a run_range carries verify_on_faith, defaulting on",
           "verify_on_faith" in run_src.parameters
           and run_src.parameters["verify_on_faith"].default is True)
@@ -482,7 +483,7 @@ def case_faith_hook_is_wired_and_suppressible() -> None:
           "verify_on_faith" in chapter_src.parameters
           and chapter_src.parameters["verify_on_faith"].default is True)
     check("8c the rejection handler exists and is named for its job",
-          hasattr(pipeline, "_investigate_glossary_rejection"))
+          hasattr(chapter, "_investigate_glossary_rejection"))
 
     parser = translate._build_parser()
     ns = parser.parse_args(["translate", "--chapters", "1", "--no-verify"])
@@ -704,7 +705,7 @@ def make_pipeline_project(root: Path) -> Path:
          "title": "Mock Chapter Title",
          "lines": UNDERSUPPLIED_BODY.splitlines() + [""],
          "chunks": None, "notes": None, "rejected": None, "updated_at": "",
-         "pipeline": pipeline.STATE_VERSION},
+         "pipeline": state.STATE_VERSION},
         ensure_ascii=False, indent=2) + "\n")
     return proj
 
@@ -762,7 +763,7 @@ def case_faith_investigation_runs_end_to_end() -> None:
         translated_before = (proj / "translated" / CHAPTER).read_bytes()
         try:
             with contextlib.redirect_stdout(buf):
-                outcome = pipeline.run_chapter(proj, CHAPTER, cfg)
+                outcome = chapter.run_chapter(proj, CHAPTER, cfg)
         except Exception as caught:
             exc = caught
         finally:
@@ -819,7 +820,7 @@ def case_faith_investigation_runs_end_to_end() -> None:
         logger._run_path = None
         try:
             with contextlib.redirect_stdout(buf):
-                pipeline.run_chapter(proj, CHAPTER, cfg, verify_on_faith=False)
+                chapter.run_chapter(proj, CHAPTER, cfg, verify_on_faith=False)
         finally:
             llm_consensus.chat = orig
         check("14l chain: --no-verify reaches no model on this path",

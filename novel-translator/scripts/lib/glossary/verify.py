@@ -82,10 +82,11 @@ import json
 from pathlib import Path
 from typing import Any
 
-from lib import config, pipeline, project
+from lib import config, project
 from lib.glossary import balance, store as glossary
 from lib.llm import consensus, errors as llm_errors, extract as llm_extract
-from lib.pipeline import _lang_name, fill
+from lib.pipeline import templates
+from lib.pipeline.templates import _lang_name, fill
 
 JOB = "verify"
 
@@ -368,7 +369,7 @@ def _prompt(project_dir: Path, cfg: dict, term: dict,
     is, and calling the unit a block in one place and a context in the rest
     would make it map between two names for the same thing."""
     return fill(
-        pipeline._load_template(project.paths(project_dir)["templates"], template),
+        templates._load_template(project.paths(project_dir)["templates"], template),
         {
             "source_lang": _lang_name(cfg.get("source_lang")),
             "target_lang": _lang_name(cfg.get("target_lang")),
@@ -742,7 +743,7 @@ def investigate_faith(project_dir: Path, cfg: dict, g: dict, chapter: str,
     nothing and flips no status, because the caller is mid-translate and the
     chapter is already headed for needs-review by the FAITH gate itself --
     what the caller does with a confirmed action is pipeline policy
-    (lib.pipeline._handle_overbind), not this function's.
+    (pipeline.chapter._handle_overbind), not this function's.
     """
     root = Path(project_dir)
     empty = {"considered": False, "candidates": [], "findings": [],

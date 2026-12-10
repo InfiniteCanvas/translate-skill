@@ -64,7 +64,8 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import translate
-from lib import pipeline
+from lib import errors
+from lib.pipeline import chapter
 from lib.llm import errors as llm_errors
 
 PASSED = 0
@@ -253,7 +254,7 @@ def case_4_pipeline_error_arm() -> None:
     """A PipelineError escaping the dispatch -> [FAIL] line naming the
     error on stderr, exit 2, no traceback (main()'s second except arm)."""
     orig = translate.cmd_status
-    translate.cmd_status = _dispatch_raiser(pipeline.PipelineError("boom"))
+    translate.cmd_status = _dispatch_raiser(errors.PipelineError("boom"))
     try:
         with tempfile.TemporaryDirectory() as td:
             out, err, code = run_main_inproc(["status", "--project", td])
@@ -348,8 +349,8 @@ def case_8_llmfatal_is_never_absorbed_by_a_stage_guard() -> None:
     def _boom(project_dir, file, cfg, force=False, verify_on_faith=True):
         raise llm_errors.LLMFatal("HTTP 429 from x: provider code 1113")
 
-    orig = pipeline.run_chapter
-    pipeline.run_chapter = _boom
+    orig = chapter.run_chapter
+    chapter.run_chapter = _boom
     try:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -361,13 +362,13 @@ def case_8_llmfatal_is_never_absorbed_by_a_stage_guard() -> None:
                     contextlib.redirect_stderr(io.StringIO()):
                 raised = False
                 try:
-                    pipeline.run_range(root, ["CHAPTER_0001.md"], {}, force=False)
+                    chapter.run_range(root, ["CHAPTER_0001.md"], {}, force=False)
                 except llm_errors.LLMFatal:
                     raised = True
                 except Exception:
                     raised = False
     finally:
-        pipeline.run_chapter = orig
+        chapter.run_chapter = orig
     check("8a run_range lets an LLMFatal out instead of swallowing it",
           raised, "the chapter was absorbed into needs-review")
 
@@ -402,8 +403,8 @@ def case_9_llm_exhausted_arm() -> None:
               prepare=None):
         raise llm_errors.LLMExhausted("HTTP 429 after 4 attempts")
 
-    orig_run = pipeline.run_chapter
-    pipeline.run_chapter = _boom
+    orig_run = chapter.run_chapter
+    chapter.run_chapter = _boom
     try:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -415,13 +416,13 @@ def case_9_llm_exhausted_arm() -> None:
                     contextlib.redirect_stderr(io.StringIO()):
                 raised = False
                 try:
-                    pipeline.run_range(root, ["CHAPTER_0001.md"], {}, force=False)
+                    chapter.run_range(root, ["CHAPTER_0001.md"], {}, force=False)
                 except llm_errors.LLMExhausted:
                     raised = True
                 except Exception:
                     raised = False
     finally:
-        pipeline.run_chapter = orig_run
+        chapter.run_chapter = orig_run
     check("9d run_range lets an LLMExhausted out instead of marking needs-review",
           raised, "the chapter was absorbed into needs-review")
 

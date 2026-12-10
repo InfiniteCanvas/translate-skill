@@ -1,6 +1,6 @@
 """Tests for the glossary cleanup judgment flow end to end (run_chapter).
 
-The flow under test (pipeline._cleanup_drift_signals +
+The flow under test (pipeline.chapter._cleanup_drift_signals +
 _apply_pending_cleanup, driven by the BALANCE stage): a glossary term the
 translation NEVER renders canonically (src >= 2, tgt == 0) becomes a
 balance drift signal; with glossary_auto_cleanup on (the default), one
@@ -9,7 +9,7 @@ the judgment calls mundane are NOT retired on the spot -- the decisions are
 deferred (pending_cleanup) and applied only after the FAITH gate accepts
 the attempt, at the head of GLOSSARY_EXPAND, via glossary.retire() (which
 records the canonical source under "retired" so seed()/expansion can never
-re-add it). One run_chapter with a monkeypatched pipeline._chat (the
+re-add it). One run_chapter with a monkeypatched chat._chat (the
 suite's established convention; the real mock_server is manual-kit only)
 covers the whole chain: canned English translations make the target-side
 count zero (the drift), the fake cleanup verdict retires the term, and the
@@ -36,7 +36,7 @@ escalation (a translator block below translate_max_output_tokens -- the
 supported ceiling-binding shape since v012, where the corrective retry must
 still go out at the ceiling and never below the first attempt; the once-per-run
 config note prints exactly once across a multi-chapter run, and
-pipeline._escalated_cap is additionally checked directly, including the
+chunking._escalated_cap is additionally checked directly, including the
 de-escalation regression); the zero-line source guard (a source
 chapter with no body content is marked needs-review with the warn line and
 NO LLM interaction, instead of assembling a content-free translation); and
@@ -52,7 +52,7 @@ glossary_cleanup.md marker; the numbered translate mirror (echo the
 the recap prompt (recap.md has no Source Data section), and the recap
 answer must be non-blank because story.py rejects a blank recap.
 
-A final unit case pins pipeline._notes_report_line's richer shapes (the
+A final unit case pins events._notes_report_line's richer shapes (the
 flow case above only shows the zero-kept line): the category
 parenthetical in NOTE_CATEGORIES order (an unknown category counts under
 "other"), the fixed low_threshold -> overflow -> invalid drop order with
@@ -82,7 +82,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline, project
+from lib import config, project
+from lib.pipeline import chapter, chat, chunking, events
 from lib.glossary import store as glossary
 from lib.notes import tn
 from lib.logs import logger
@@ -117,7 +118,7 @@ def capture(fn, *args, **kwargs):
 
 def fake_chat(project_dir, cfg, job, prompt, json_schema=None, max_tokens=None,
               chapter=None, arbitration=None):
-    """pipeline._chat replacement (mock_server.py prompt sniffing). Branch
+    """chat._chat replacement (mock_server.py prompt sniffing). Branch
     conditions and their order are load-bearing: the QUOTED '"notes"' /
     '"note"' forms must precede everything else that could match a notes
     schema prompt (translation.md and recap.md contain the bare word
@@ -218,13 +219,13 @@ def case_cleanup_flow() -> None:
         proj = make_project(Path(td), "proj")
         cfg = config.load_config(proj)
         logger._run_path = None
-        orig = pipeline._chat
-        pipeline._chat = fake_chat
+        orig = chat._chat
+        chat._chat = fake_chat
         try:
             outcome, out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md", cfg)
+                chapter.run_chapter, proj, "CHAPTER_0001.md", cfg)
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
 
         check("1a run: completes without error, outcome 'translated'",
               exc is None and outcome == "translated",
@@ -322,9 +323,9 @@ def case_truncated_retry_cap() -> None:
         cfg["translate_max_output_tokens"] = 256000
         cfg["providers"]["translator"][0]["max_tokens"] = 128000
         logger._run_path = None
-        pipeline._TOKEN_CAP_WARNED = False
+        chunking._TOKEN_CAP_WARNED = False
         calls: list[int | None] = []
-        orig = pipeline._chat
+        orig = chat._chat
 
         def fake(project_dir, cfg, job, prompt, json_schema=None,
                  max_tokens=None, chapter=None, arbitration=None):
@@ -347,14 +348,14 @@ def case_truncated_retry_cap() -> None:
                 return json.dumps({"recap": "Mock recap of the story so far."})
             raise AssertionError(f"unroutable prompt (job={job}): {prompt[:120]!r}")
 
-        pipeline._chat = fake
+        chat._chat = fake
         try:
             outcome1, out1, exc1 = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md", cfg)
+                chapter.run_chapter, proj, "CHAPTER_0001.md", cfg)
             outcome2, out2, exc2 = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0002.md", cfg)
+                chapter.run_chapter, proj, "CHAPTER_0002.md", cfg)
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
 
         note = ("[info] config: translation output cap is 128000, not "
                 "translate_max_output_tokens (256000) - the tightest "
@@ -372,19 +373,19 @@ def case_truncated_retry_cap() -> None:
         check("5d cap: config note prints once across the two-chapter run",
               out1.count(note) == 1 and note not in out2, f"out1={out1!r}")
         check("5e cap: helper never de-escalates below the sent cap",
-              pipeline._escalated_cap(128000, 128000, 256000) == 256000
-              and pipeline._escalated_cap(500, 65536, 500) == 750
-              and pipeline._escalated_cap(1000, 1200, 1000) == 1200
-              and pipeline._escalated_cap(1000, 500, 1000) == 1000,
-              f"caps={pipeline._escalated_cap(128000, 128000, 256000)},"
-              f"{pipeline._escalated_cap(500, 65536, 500)},"
-              f"{pipeline._escalated_cap(1000, 1200, 1000)},"
-              f"{pipeline._escalated_cap(1000, 500, 1000)}")
+              chunking._escalated_cap(128000, 128000, 256000) == 256000
+              and chunking._escalated_cap(500, 65536, 500) == 750
+              and chunking._escalated_cap(1000, 1200, 1000) == 1200
+              and chunking._escalated_cap(1000, 500, 1000) == 1000,
+              f"caps={chunking._escalated_cap(128000, 128000, 256000)},"
+              f"{chunking._escalated_cap(500, 65536, 500)},"
+              f"{chunking._escalated_cap(1000, 1200, 1000)},"
+              f"{chunking._escalated_cap(1000, 500, 1000)}")
         dflt = config.DEFAULTS["translate_max_output_tokens"]
         check("5f cap: shipped defaults keep their 1.5x escalation",
-              pipeline._escalated_cap(dflt, config.DEFAULT_MAX_TOKENS, dflt)
+              chunking._escalated_cap(dflt, config.DEFAULT_MAX_TOKENS, dflt)
               == dflt,
-              f"default={dflt} esc={pipeline._escalated_cap(dflt, config.DEFAULT_MAX_TOKENS, dflt)}")
+              f"default={dflt} esc={chunking._escalated_cap(dflt, config.DEFAULT_MAX_TOKENS, dflt)}")
 
 
 def make_empty_source_project(root: Path, name: str) -> Path:
@@ -415,19 +416,19 @@ def case_zero_line_source() -> None:
         cfg = config.load_config(proj)
         logger._run_path = None
         llm_calls: list[str] = []
-        orig = pipeline._chat
+        orig = chat._chat
 
         def fake(project_dir, cfg, job, prompt, json_schema=None,
                  max_tokens=None, chapter=None, arbitration=None):
             llm_calls.append(job)
             raise AssertionError("LLM called for an empty source chapter")
 
-        pipeline._chat = fake
+        chat._chat = fake
         try:
             outcome, out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md", cfg)
+                chapter.run_chapter, proj, "CHAPTER_0001.md", cfg)
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
 
         check("6a empty source: outcome needs-review, no error",
               exc is None and outcome == "needs-review",
@@ -467,13 +468,13 @@ def case_manifest_save_failure() -> None:
             return orig_save(project_dir, manifest)
 
         project.save_manifest = failing_save
-        orig = pipeline._chat
-        pipeline._chat = fake_chat
+        orig = chat._chat
+        chat._chat = fake_chat
         try:
             outcome, out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md", cfg)
+                chapter.run_chapter, proj, "CHAPTER_0001.md", cfg)
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
             project.save_manifest = orig_save
 
         check("7a manifest save failure: outcome stays 'translated'",
@@ -496,7 +497,7 @@ def case_manifest_save_failure() -> None:
 
 
 def case_notes_report_line() -> None:
-    """pipeline._notes_report_line's richer shapes (the flow case above only
+    """events._notes_report_line's richer shapes (the flow case above only
     pins the zero-kept one): kept notes render the category parenthetical in
     NOTE_CATEGORIES order, drops render the fixed low_threshold -> overflow
     -> invalid order with their labels (low-confidence / overflow / invalid)
@@ -521,7 +522,7 @@ def case_notes_report_line() -> None:
         {"line": 2, "term": "荒塔", "note": "Overflowed the cap.",
          "category": "other", "threshold": None, "reason": "overflow"},
     ]
-    line = pipeline._notes_report_line(tag, stem, kept, dropped)
+    line = events._notes_report_line(tag, stem, kept, dropped)
     check("8a report line: full rendered line verbatim (parenthetical, "
           "reason labels, dropped pointer)",
           line == "[CHAPTER_0009] [ok] notes: 3 kept (cultural 1, idiom 2)"
@@ -536,7 +537,7 @@ def case_notes_report_line() -> None:
     kept_other = [
         {"line": 7, "term": "灵兽", "note": "Beast.", "category": "monster"},
     ]
-    line3 = pipeline._notes_report_line(tag, stem, kept_other, dropped3)
+    line3 = events._notes_report_line(tag, stem, kept_other, dropped3)
     check("8b report line: three reasons in the fixed order, unknown "
           "category lands in 'other'",
           line3 == "[CHAPTER_0009] [ok] notes: 1 kept (other 1)"

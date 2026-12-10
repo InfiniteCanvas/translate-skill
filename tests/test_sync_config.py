@@ -786,13 +786,13 @@ def case_10_shipped_examples_are_valid() -> None:
         translator_blocks = _provider_blocks(jobs.get("translator"))
         smallest = min((int(b.get("max_tokens", 0))
                         for b in translator_blocks), default=0)
-        from lib import pipeline as _pl
+        from lib.pipeline import chunking
         check(f"10 {name}: translate_max_output_tokens is a usable ceiling",
               isinstance(max_out, int) and max_out >= 65536
-              and smallest >= _pl.MIN_TRANSLATOR_MAX_TOKENS,
+              and smallest >= chunking.MIN_TRANSLATOR_MAX_TOKENS,
               f"translate_max_output_tokens={max_out!r} "
               f"smallest translator max_tokens={smallest} "
-              f"(floor {_pl.MIN_TRANSLATOR_MAX_TOKENS})")
+              f"(floor {chunking.MIN_TRANSLATOR_MAX_TOKENS})")
 
         cblocks = _provider_blocks(jobs.get("consensus")) or _provider_blocks(
             jobs.get("translator"))

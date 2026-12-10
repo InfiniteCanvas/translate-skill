@@ -4,7 +4,7 @@
 # ///
 """Integration: the CHARACTER_UPDATE stage and the [Character Voices] block.
 
-Drives pipeline.run_chapter with a fake pipeline._chat (no provider contacted):
+Drives chapter.run_chapter with a fake chat._chat (no provider contacted):
 contextual injection into TRANSLATE (every part of a multi-part chapter), FAITH
 and PATCH and no other prompt; one advisory extraction call after acceptance
 merged into characters.json; concurrent-manual-edit precedence; the advisory
@@ -24,7 +24,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import characters, config, pipeline
+from lib import characters, config
+from lib.pipeline import chapter, chat
 from lib.llm import errors as llm_errors
 from lib.logs import logger
 
@@ -117,17 +118,17 @@ def make_fake(calls, char_response=None, verdicts=None, char_exc=None, on_transl
 
 def run(proj, fake):
     logger._run_path = None
-    orig = pipeline._chat
-    pipeline._chat = fake
+    orig = chat._chat
+    chat._chat = fake
     buf = io.StringIO()
     outcome = exc = None
     try:
         with contextlib.redirect_stdout(buf):
-            outcome = pipeline.run_chapter(proj, CHAPTER, config.load_config(proj))
+            outcome = chapter.run_chapter(proj, CHAPTER, config.load_config(proj))
     except Exception as caught:
         exc = caught
     finally:
-        pipeline._chat = orig
+        chat._chat = orig
     return outcome, buf.getvalue(), exc
 
 

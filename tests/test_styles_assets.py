@@ -10,7 +10,7 @@ with the REAL STYLES_DIR -- no directory swapping: parse_style_file must
 yield a non-empty description (the `description: ...` + `---` header) and
 a non-empty body; load_style against a project without styles/ overrides
 must return exactly the parsed body; the body must carry no "{{key}}"
-placeholder syntax (pipeline.fill does not re-scan substituted values, so
+placeholder syntax (pipeline.templates.fill does not re-scan substituted values, so
 a literal {{...}} inside a style body would pass through into the prompt
 verbatim); and an unknown name must raise styles.StyleError listing every
 shipped style name.

@@ -8,9 +8,9 @@ judges the total against the threshold (CLI --min > config
 min_term_occurrences > DEFAULTS 3): >= threshold prints [ok] and returns 0,
 below prints [warn] and returns 1. Empty TERM and negative --min are
 CliErrors; a --chapters spec that matches nothing raises
-pipeline.PipelineError through parse_range.
+errors.PipelineError through parse_range.
 
-The occurrence gate (pipeline._apply_glossary_proposal) applies one
+The occurrence gate (chapter._apply_glossary_proposal) applies one
 GLOSSARY_EXPAND proposal: retired sources are skipped first, then proposals
 matching an existing entry by source merge in -- the entry's source is
 never re-counted, but every NEW variant the re-proposal carries is gated
@@ -37,7 +37,7 @@ stays silent); both pipeline warns route through
 glossary.unit_translation_warning, keeping the text byte-identical with
 the `glossary set` advisory.
 
-The gate's corpus cache (pipeline._gate_corpus / _GATE_CORPUS) is covered
+The gate's corpus cache (templates._gate_corpus / _GATE_CORPUS) is covered
 unit-level and end to end: the joined source corpus is read once per
 resolved project dir per process (a counting project.read_chapter swap
 proves multiple evaluations share one pass), separate projects cache
@@ -45,7 +45,7 @@ separately, gate outcomes against the cached corpus are identical to a
 freshly rebuilt one (the skip line fires at the same thresholds), and a
 failed read stays uncached -- every evaluation re-reads and re-fails until
 the corpus becomes readable again in the same process. The run_chapter
-integration (fake pipeline._chat, mock_server.py prompt sniffing) proves
+integration (fake chat._chat, mock_server.py prompt sniffing) proves
 the fail-open behavior: an unreadable sibling chapter disables the gate on
 EVERY chapter run (warn each time, below-threshold term added), and after
 the chapter is repaired the same process gates again -- a fresh
@@ -66,7 +66,7 @@ directly on an in-memory glossary dict -- including the category coercion
 sub-cases (known "person" verbatim with no warn, "unit" verbatim with the
 guide-only warn, unknown "faction" coerced to "other" with the warn line
 before the add line, absent category -> ValueError) and, through a faked
-pipeline._chat merge reply, the merge-path coercion (unknown echoed
+chat._chat merge reply, the merge-path coercion (unknown echoed
 category coerced + warned, omitted category preserving the entry's own,
 echoed 'unit' warning on a surviving translation with the
 empty-translation control); also the variant gate on the existing-entry
@@ -113,7 +113,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline, project
+from lib import config, errors, project
+from lib.pipeline import chapter, chat, templates
 from lib.glossary import balance, store as glossary
 import translate
 from translate import CliError
@@ -326,7 +327,7 @@ def case_6_no_hits() -> None:
 
 def case_7_bad_input() -> None:
     """Empty TERM -> CliError, negative --min -> CliError, unknown chapter
-    spec -> pipeline.PipelineError from parse_range, corrupt chapter source
+    spec -> errors.PipelineError from parse_range, corrupt chapter source
     -> CliError (never a raw ValueError, whose exit 1 would collide with the
     below-threshold verdict)."""
     with tempfile.TemporaryDirectory() as td:
@@ -343,7 +344,7 @@ def case_7_bad_input() -> None:
         _code, _out, exc = run_cli(
             translate._cmd_glossary_count, count_ns("灵石", chapters="99"), proj)
         check("7c unknown spec: PipelineError (no chapters match 99)",
-              isinstance(exc, pipeline.PipelineError) and "99" in str(exc),
+              isinstance(exc, errors.PipelineError) and "99" in str(exc),
               f"exc={exc!r}")
         write_source(proj, "CHAPTER_0004.md",
                      "---\nchapter_title: [unclosed\n---\n\nbody\n")
@@ -387,7 +388,7 @@ def proposal(src: str, tr: str = "Spirit Term", **extra) -> dict:
 
 
 def case_9_gate() -> None:
-    """pipeline._apply_glossary_proposal: every proposal whose source is not
+    """chapter._apply_glossary_proposal: every proposal whose source is not
     an existing entry is gated -- nickname absorption included. Skips below
     the threshold with the exact line (a below-threshold nickname is dropped
     BEFORE it can become a variant); adds at >= the threshold (origin
@@ -401,7 +402,7 @@ def case_9_gate() -> None:
 
         g: dict = {"terms": []}
         _r, out, exc = capture(
-            pipeline._apply_glossary_proposal, g, proposal("荒塔"), 2, {},
+            chapter._apply_glossary_proposal, g, proposal("荒塔"), 2, {},
             "", "[t]", proj, corpus="荒塔立在城东。", min_occurrences=3)
         check("9a gate: 1 < 3 -> exact skip line, glossary unchanged",
               exc is None
@@ -412,7 +413,7 @@ def case_9_gate() -> None:
 
         g2: dict = {"terms": []}
         _r, out2, exc2 = capture(
-            pipeline._apply_glossary_proposal, g2,
+            chapter._apply_glossary_proposal, g2,
             proposal("荒塔", variants=["古塔"]), 2, {}, "", "[t]", proj,
             corpus="荒塔。荒塔之下。再望荒塔。", min_occurrences=3)
         added = g2["terms"][0] if g2.get("terms") else {}
@@ -430,7 +431,7 @@ def case_9_gate() -> None:
 
         g3: dict = {"terms": []}
         _r, _out3, exc3 = capture(
-            pipeline._apply_glossary_proposal, g3, proposal("荒塔"), 2, {},
+            chapter._apply_glossary_proposal, g3, proposal("荒塔"), 2, {},
             "", "[t]", proj, corpus="", min_occurrences=0)
         check("9d gate: min_occurrences 0 adds with an empty corpus",
               exc3 is None and [t.get("source") for t in g3["terms"]] == ["荒塔"],
@@ -442,7 +443,7 @@ def case_9_gate() -> None:
                     "first_seen_chapter": 0}
         g4: dict = {"terms": [dict(existing)]}
         _r, out4, exc4 = capture(
-            pipeline._apply_glossary_proposal, g4, proposal("荒塔"), 2, {},
+            chapter._apply_glossary_proposal, g4, proposal("荒塔"), 2, {},
             "", "[t]", proj, corpus="", min_occurrences=3)
         check("9e gate: same-translation re-proposal not gated (0 occurrences)",
               exc4 is None and "skip" not in out4
@@ -455,7 +456,7 @@ def case_9_gate() -> None:
                  "first_seen_chapter": 0}
         g5: dict = {"terms": [dict(known)]}
         _r, out5, exc5 = capture(
-            pipeline._apply_glossary_proposal, g5, proposal("小丫", "Pei Xiaoya"),
+            chapter._apply_glossary_proposal, g5, proposal("小丫", "Pei Xiaoya"),
             2, {}, "", "[t]", proj, corpus="小丫笑了。", min_occurrences=3)
         check("9f gate: below-threshold nickname dropped before absorption",
               exc5 is None and len(g5["terms"]) == 1
@@ -466,7 +467,7 @@ def case_9_gate() -> None:
 
         g5b: dict = {"terms": [dict(known)]}
         _r, out5b, exc5b = capture(
-            pipeline._apply_glossary_proposal, g5b,
+            chapter._apply_glossary_proposal, g5b,
             proposal("小丫", "Pei Xiaoya"), 2, {}, "", "[t]", proj,
             corpus="小丫。小丫和小丫。", min_occurrences=3)
         check("9f2 gate: nickname at the threshold absorbed as a variant",
@@ -478,7 +479,7 @@ def case_9_gate() -> None:
 
         g5c: dict = {"terms": [dict(known)]}
         _r, out5c, exc5c = capture(
-            pipeline._apply_glossary_proposal, g5c,
+            chapter._apply_glossary_proposal, g5c,
             proposal("裴小丫", "Pei Xiaoya", variants=["未命中的词"]), 2, {},
             "", "[t]", proj, corpus="", min_occurrences=3)
         check("9f3 gate: zero-occurrence new variant dropped, exact line",
@@ -490,7 +491,7 @@ def case_9_gate() -> None:
 
         g5d: dict = {"terms": [dict(known)]}
         _r, out5d, exc5d = capture(
-            pipeline._apply_glossary_proposal, g5d,
+            chapter._apply_glossary_proposal, g5d,
             proposal("裴小丫", "Pei Xiaoya", variants=["小丫"]), 2, {}, "",
             "[t]", proj, corpus="小丫。小丫和小丫。", min_occurrences=3)
         check("9f4 gate: threshold-meeting new variant absorbed as before",
@@ -502,7 +503,7 @@ def case_9_gate() -> None:
         known_v = dict(known, variants=["小丫"])
         g5e: dict = {"terms": [dict(known_v)]}
         _r, out5e, exc5e = capture(
-            pipeline._apply_glossary_proposal, g5e,
+            chapter._apply_glossary_proposal, g5e,
             proposal("裴小丫", "Pei Xiaoya", variants=["小丫"]), 2, {}, "",
             "[t]", proj, corpus="", min_occurrences=3)
         check("9f5 gate: already-present variant not re-gated, silent no-op",
@@ -512,7 +513,7 @@ def case_9_gate() -> None:
 
         g5f: dict = {"terms": [dict(known)]}
         _r, out5f, exc5f = capture(
-            pipeline._apply_glossary_proposal, g5f,
+            chapter._apply_glossary_proposal, g5f,
             proposal("裴小丫", "Pei Xiaoya", variants=["裴小丫"]), 2, {}, "",
             "[t]", proj, corpus="", min_occurrences=3)
         check("9f6 gate: source-equal variant dropped ungated, no skip line",
@@ -522,7 +523,7 @@ def case_9_gate() -> None:
 
         g6: dict = {"terms": [], "retired": ["废丹"]}
         _r, out6, exc6 = capture(
-            pipeline._apply_glossary_proposal, g6, proposal("废丹"), 2, {},
+            chapter._apply_glossary_proposal, g6, proposal("废丹"), 2, {},
             "", "[t]", proj, corpus="", min_occurrences=3)
         check("9g gate: retired term skipped first, nothing added",
               exc6 is None
@@ -532,7 +533,7 @@ def case_9_gate() -> None:
 
         g7: dict = {"terms": []}
         _r, out7, exc7 = capture(
-            pipeline._apply_glossary_proposal, g7,
+            chapter._apply_glossary_proposal, g7,
             proposal("荒塔", category="person"), 2, {}, "", "[t]", proj,
             corpus="", min_occurrences=0)
         check("9h gate: known category 'person' stored verbatim, no warn",
@@ -542,7 +543,7 @@ def case_9_gate() -> None:
               f"exc={exc7!r} out={out7!r} terms={g7.get('terms')}")
         g8: dict = {"terms": []}
         _r, out8, exc8 = capture(
-            pipeline._apply_glossary_proposal, g8,
+            chapter._apply_glossary_proposal, g8,
             proposal("古塔", category="unit"), 2, {}, "", "[t]", proj,
             corpus="", min_occurrences=0)
         check("9h2 gate: 'unit' stored verbatim with the guide-only warn",
@@ -556,7 +557,7 @@ def case_9_gate() -> None:
 
         g9: dict = {"terms": []}
         _r, out9, exc9 = capture(
-            pipeline._apply_glossary_proposal, g9,
+            chapter._apply_glossary_proposal, g9,
             proposal("荒塔", category="faction"), 2, {}, "", "[t]", proj,
             corpus="", min_occurrences=0)
         check("9i gate: unknown category 'faction' coerced to 'other'",
@@ -571,7 +572,7 @@ def case_9_gate() -> None:
 
         g10: dict = {"terms": []}
         _r, _out10, exc10 = capture(
-            pipeline._apply_glossary_proposal, g10,
+            chapter._apply_glossary_proposal, g10,
             proposal("荒塔", category=None), 2, {}, "", "[t]", proj,
             corpus="", min_occurrences=0)
         check("9j gate: absent category keeps the ValueError skip",
@@ -582,14 +583,14 @@ def case_9_gate() -> None:
 
 
 def case_10_gate_corpus_cache() -> None:
-    """pipeline._gate_corpus: the joined source corpus is read once per
+    """templates._gate_corpus: the joined source corpus is read once per
     resolved project dir per process and shared by every later gate
     evaluation, separate projects cache separately, and gate outcomes
     against the cached corpus are identical to a freshly rebuilt one. A
     failed read is never cached: each evaluation re-reads the chapters and
     re-fails, until the corpus becomes readable again in the same process
     (then it works and lands in the cache)."""
-    pipeline._GATE_CORPUS.clear()
+    templates._GATE_CORPUS.clear()
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         proj1 = make_project(root, "p1")
@@ -606,36 +607,36 @@ def case_10_gate_corpus_cache() -> None:
 
         project.read_chapter = counting_rc
         try:
-            corpus = pipeline._gate_corpus(proj1)
+            corpus = templates._gate_corpus(proj1)
             check("10a cache: joins every discovered chapter body",
                   corpus == expected, f"corpus={corpus!r}")
             check("10b cache: one read per chapter on the first evaluation",
                   reads["n"] == 3, f"reads={reads['n']}")
-            again = pipeline._gate_corpus(proj1)
+            again = templates._gate_corpus(proj1)
             check("10c cache: a second evaluation re-reads nothing",
                   reads["n"] == 3 and again == corpus,
                   f"reads={reads['n']} same={again == corpus}")
             check("10d cache: keyed by the resolved project dir",
-                  pipeline._GATE_CORPUS.get(proj1.resolve()) == corpus,
-                  f"keys={list(pipeline._GATE_CORPUS)}")
-            pipeline._gate_corpus(proj2)
+                  templates._GATE_CORPUS.get(proj1.resolve()) == corpus,
+                  f"keys={list(templates._GATE_CORPUS)}")
+            templates._gate_corpus(proj2)
             check("10e cache: a second project caches its own entry",
-                  reads["n"] == 6 and len(pipeline._GATE_CORPUS) == 2,
-                  f"reads={reads['n']} entries={len(pipeline._GATE_CORPUS)}")
+                  reads["n"] == 6 and len(templates._GATE_CORPUS) == 2,
+                  f"reads={reads['n']} entries={len(templates._GATE_CORPUS)}")
         finally:
             project.read_chapter = orig_rc
 
         g_cached: dict = {"terms": []}
         _r, out_cached, _e = capture(
-            pipeline._apply_glossary_proposal, g_cached, proposal("山谷"),
+            chapter._apply_glossary_proposal, g_cached, proposal("山谷"),
             2, {}, "", "[t]", proj1,
-            corpus=pipeline._gate_corpus(proj1), min_occurrences=3)
-        pipeline._GATE_CORPUS.clear()
+            corpus=templates._gate_corpus(proj1), min_occurrences=3)
+        templates._GATE_CORPUS.clear()
         g_fresh: dict = {"terms": []}
         _r, out_fresh, _e = capture(
-            pipeline._apply_glossary_proposal, g_fresh, proposal("山谷"),
+            chapter._apply_glossary_proposal, g_fresh, proposal("山谷"),
             2, {}, "", "[t]", proj1,
-            corpus=pipeline._gate_corpus(proj1), min_occurrences=3)
+            corpus=templates._gate_corpus(proj1), min_occurrences=3)
         check("10f cache: skip line identical against cached vs rebuilt corpus",
               out_cached == out_fresh
               == "[t] [glossary] skip '山谷' - 1 occurrence(s) across the "
@@ -644,9 +645,9 @@ def case_10_gate_corpus_cache() -> None:
               f"cached={out_cached!r} fresh={out_fresh!r}")
         g_min1: dict = {"terms": []}
         _r, out_min1, _e = capture(
-            pipeline._apply_glossary_proposal, g_min1, proposal("山谷"),
+            chapter._apply_glossary_proposal, g_min1, proposal("山谷"),
             2, {}, "", "[t]", proj1,
-            corpus=pipeline._gate_corpus(proj1), min_occurrences=1)
+            corpus=templates._gate_corpus(proj1), min_occurrences=1)
         check("10g cache: threshold unchanged (min 1 adds the same term)",
               out_min1 == "[t] [ok] glossary + '山谷' -> 'Spirit Term'\n"
               and [t.get("source") for t in g_min1["terms"]] == ["山谷"],
@@ -656,7 +657,7 @@ def case_10_gate_corpus_cache() -> None:
         proj = make_project(Path(td), "p3")
         write_source(proj, "CHAPTER_0004.md",
                      "---\nchapter_title: [unclosed\n---\n\n正文。\n")
-        pipeline._GATE_CORPUS.clear()
+        templates._GATE_CORPUS.clear()
         reads = {"n": 0}
         orig_rc = project.read_chapter
 
@@ -666,23 +667,23 @@ def case_10_gate_corpus_cache() -> None:
 
         project.read_chapter = counting_rc
         try:
-            _r, _out, exc1 = capture(pipeline._gate_corpus, proj)
+            _r, _out, exc1 = capture(templates._gate_corpus, proj)
             check("10h fail-open: unreadable corpus raises ValueError",
                   isinstance(exc1, ValueError), f"exc={exc1!r}")
             check("10i fail-open: the failed read is not cached",
                   reads["n"] == 4
-                  and proj.resolve() not in pipeline._GATE_CORPUS,
-                  f"reads={reads['n']} keys={list(pipeline._GATE_CORPUS)}")
-            _r, _out, exc2 = capture(pipeline._gate_corpus, proj)
+                  and proj.resolve() not in templates._GATE_CORPUS,
+                  f"reads={reads['n']} keys={list(templates._GATE_CORPUS)}")
+            _r, _out, exc2 = capture(templates._gate_corpus, proj)
             check("10j fail-open: EVERY evaluation re-reads and re-fails",
                   isinstance(exc2, ValueError) and reads["n"] == 8
-                  and proj.resolve() not in pipeline._GATE_CORPUS,
+                  and proj.resolve() not in templates._GATE_CORPUS,
                   f"reads={reads['n']} exc={exc2!r}")
             write_source(proj, "CHAPTER_0004.md", "山门前风平浪静。")
-            corpus = pipeline._gate_corpus(proj)
+            corpus = templates._gate_corpus(proj)
             check("10k fail-open: a later readable corpus succeeds in-process",
                   "山门前风平浪静。" in corpus and reads["n"] == 12
-                  and pipeline._GATE_CORPUS.get(proj.resolve()) == corpus,
+                  and templates._GATE_CORPUS.get(proj.resolve()) == corpus,
                   f"reads={reads['n']}")
         finally:
             project.read_chapter = orig_rc
@@ -719,7 +720,7 @@ def make_gate_project(root: Path, name: str) -> Path:
 
 
 def make_gate_chat(terms_responses: list[list[dict]]):
-    """pipeline._chat replacement (mock_server.py prompt sniffing): SUCCESS
+    """chat._chat replacement (mock_server.py prompt sniffing): SUCCESS
     verdicts, one scripted GLOSSARY_EXPAND terms list per run, empty notes,
     and a 1-line translation -- one chapter = one run of the fake."""
     queue = list(terms_responses)
@@ -750,21 +751,21 @@ def case_11_gate_corpus_run_chapter() -> None:
     after the chapter is repaired the SAME process applies the gate again:
     a fresh below-threshold proposal is skipped with the exact count line,
     no warn, and the now-readable corpus lands in the cache."""
-    pipeline._GATE_CORPUS.clear()
+    templates._GATE_CORPUS.clear()
     with tempfile.TemporaryDirectory() as td:
         proj = make_gate_project(Path(td), "proj")
         write_source(proj, "CHAPTER_0003.md",
                      "---\nchapter_title: [unclosed\n---\n\n正文。\n")
         cfg = config.load_config(proj)
-        orig = pipeline._chat
-        pipeline._chat = make_gate_chat([
+        orig = chat._chat
+        chat._chat = make_gate_chat([
             [proposal("灵石", "spirit stone")],
             [proposal("灵石", "spirit stone")],
             [proposal("道基", "foundation")],
         ])
         try:
             outcome1, out1, exc1 = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md", cfg)
+                chapter.run_chapter, proj, "CHAPTER_0001.md", cfg)
             check("11a run: chapter 1 translates despite the unreadable corpus",
                   exc1 is None and outcome1 == "translated",
                   f"outcome={outcome1} exc={exc1!r}")
@@ -780,7 +781,7 @@ def case_11_gate_corpus_run_chapter() -> None:
                   f"out={out1!r}")
 
             outcome2, out2, exc2 = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0002.md", cfg)
+                chapter.run_chapter, proj, "CHAPTER_0002.md", cfg)
             check("11d run: a second evaluation warns AGAIN (not cached)",
                   exc2 is None and outcome2 == "translated"
                   and out2.count("occurrence gate disabled") == 1,
@@ -788,7 +789,7 @@ def case_11_gate_corpus_run_chapter() -> None:
 
             write_source(proj, "CHAPTER_0003.md", "山门前风平浪静。")
             outcome3, out3, exc3 = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0003.md", cfg)
+                chapter.run_chapter, proj, "CHAPTER_0003.md", cfg)
             check("11e run: readable corpus -> no fail-open warn",
                   exc3 is None and outcome3 == "translated"
                   and "occurrence gate disabled" not in out3,
@@ -800,11 +801,11 @@ def case_11_gate_corpus_run_chapter() -> None:
                           for t in glossary.load(proj)["terms"]),
                   f"out={out3!r}")
             check("11g run: the repaired corpus is now cached in-process",
-                  pipeline._GATE_CORPUS.get(proj.resolve())
-                  == pipeline._gate_corpus(proj),
-                  f"keys={list(pipeline._GATE_CORPUS)}")
+                  templates._GATE_CORPUS.get(proj.resolve())
+                  == templates._gate_corpus(proj),
+                  f"keys={list(templates._GATE_CORPUS)}")
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
 
 
 def case_12_merge_category_coercion() -> None:
@@ -813,7 +814,7 @@ def case_12_merge_category_coercion() -> None:
     coerced to other with the warn line before the [ok] glossary ~ line
     (naming the proposal's source) -- while a merge that omits the category
     key never warns and leaves the entry's own category untouched.
-    pipeline._chat is swapped for a fake returning a fixed merge JSON
+    chat._chat is swapped for a fake returning a fixed merge JSON
     (case_11's try/finally monkeypatch pattern); the merge path runs
     because the proposal's translation differs from the entry's."""
     existing = {"source": "荒塔", "variants": [], "translation": "Old Tower",
@@ -829,13 +830,13 @@ def case_12_merge_category_coercion() -> None:
 
     with tempfile.TemporaryDirectory() as td:
         proj = Path(td)
-        orig = pipeline._chat
+        orig = chat._chat
         try:
-            pipeline._chat = fake_chat_factory(
+            chat._chat = fake_chat_factory(
                 {"translation": "Desolate Tower", "category": "faction"})
             g: dict = {"terms": [dict(existing)]}
             _r, out, exc = capture(
-                pipeline._apply_glossary_proposal, g,
+                chapter._apply_glossary_proposal, g,
                 proposal("荒塔", "Spirit Term"), 2, {}, "", "[t]", proj,
                 corpus="", min_occurrences=3)
             check("12a merge: unknown echoed category stored as 'other'",
@@ -849,10 +850,10 @@ def case_12_merge_category_coercion() -> None:
                          "[t] [ok] glossary ~ '荒塔' -> 'Desolate Tower'\n",
                   f"out={out!r}")
 
-            pipeline._chat = fake_chat_factory({"translation": "Desolate Tower"})
+            chat._chat = fake_chat_factory({"translation": "Desolate Tower"})
             g2: dict = {"terms": [dict(existing)]}
             _r, out2, exc2 = capture(
-                pipeline._apply_glossary_proposal, g2,
+                chapter._apply_glossary_proposal, g2,
                 proposal("荒塔", "Spirit Term"), 2, {}, "", "[t]", proj,
                 corpus="", min_occurrences=3)
             check("12c merge: omitted category -> no warn, category preserved",
@@ -861,11 +862,11 @@ def case_12_merge_category_coercion() -> None:
                   and out2 == "[t] [ok] glossary ~ '荒塔' -> 'Desolate Tower'\n",
                   f"exc={exc2!r} out={out2!r} terms={g2.get('terms')}")
 
-            pipeline._chat = fake_chat_factory(
+            chat._chat = fake_chat_factory(
                 {"translation": "Desolate Tower", "category": "unit"})
             g3: dict = {"terms": [dict(existing)]}
             _r, out3, exc3 = capture(
-                pipeline._apply_glossary_proposal, g3,
+                chapter._apply_glossary_proposal, g3,
                 proposal("荒塔", "Spirit Term"), 2, {}, "", "[t]", proj,
                 corpus="", min_occurrences=3)
             check("12d merge: 'unit' with a surviving translation stored",
@@ -881,10 +882,10 @@ def case_12_merge_category_coercion() -> None:
                   f"out={out3!r}")
 
             empty_tr = dict(existing, translation="")
-            pipeline._chat = fake_chat_factory({"category": "unit"})
+            chat._chat = fake_chat_factory({"category": "unit"})
             g4: dict = {"terms": [dict(empty_tr)]}
             _r, out4, exc4 = capture(
-                pipeline._apply_glossary_proposal, g4,
+                chapter._apply_glossary_proposal, g4,
                 proposal("荒塔", "Spirit Term"), 2, {}, "", "[t]", proj,
                 corpus="", min_occurrences=3)
             check("12f merge: echoed 'unit' on an empty translation no warn",
@@ -894,7 +895,7 @@ def case_12_merge_category_coercion() -> None:
                   and out4 == "[t] [ok] glossary ~ '荒塔' -> ''\n",
                   f"exc={exc4!r} out={out4!r} terms={g4.get('terms')}")
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
 
 
 def case_13_balance_targets() -> None:

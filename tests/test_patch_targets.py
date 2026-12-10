@@ -11,7 +11,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import pipeline
+from lib.pipeline import chunking, patching, util
 
 PASSED = 0
 FAILED: list[str] = []
@@ -52,7 +52,7 @@ def fail(*lines, severity="major", reasons=None, extra_issues=()) -> dict:
 
 
 def select(verdict, src=None, config=None, investigation=None, attempts=0):
-    return pipeline._select_patch_targets(
+    return patching._select_patch_targets(
         verdict, SRC if src is None else src, cfg() if config is None else config,
         investigation, attempts)
 
@@ -214,7 +214,7 @@ def case_5_pack_cap() -> None:
 
 
 def case_6_windows() -> None:
-    win = pipeline._build_patch_windows
+    win = patching._build_patch_windows
     check("6a windows: one target spans w either side",
           win(SRC, CUR, [10], 3) == [(7, 13)], f"{win(SRC, CUR, [10], 3)}")
     check("6b windows: clamped at the first line",
@@ -253,8 +253,8 @@ def case_6_windows() -> None:
 
 def case_7_renderer() -> None:
     targets = [5, 22]
-    spans = pipeline._build_patch_windows(SRC, CUR, targets, 2)
-    text = pipeline._render_patch_windows(SRC, CUR, targets, spans)
+    spans = patching._build_patch_windows(SRC, CUR, targets, 2)
+    text = patching._render_patch_windows(SRC, CUR, targets, spans)
     shown = [i for a, b in spans for i in range(a, b + 1)]
     check("7a render: one [FIX] per target", text.count("[FIX]") == 2,
           f"{text.count('[FIX]')}")
@@ -287,7 +287,7 @@ def case_7_renderer() -> None:
     issues = [issue(22, "critical", "omission", "drops the clause"),
               issue(5, "major", "terminology", "wrong name"),
               issue(9, "minor", "register", "not a target")]
-    rendered = pipeline._render_patch_issues(issues, targets)
+    rendered = patching._render_patch_issues(issues, targets)
     check("7h render: issues list per target in line order, minor-only lines "
           "that are not targets left out",
           rendered.split("\n") == [
@@ -296,7 +296,7 @@ def case_7_renderer() -> None:
 
 
 def case_8_response_check() -> None:
-    chk = pipeline._check_patch_response
+    chk = patching._check_patch_response
     targets = [5, 22]
 
     def resp(rows) -> str:
@@ -339,27 +339,27 @@ def case_8_response_check() -> None:
         check(f"{name} -> malformed", patched is None and reason == "malformed"
               and "line break" in detail, f"got {reason} {detail}")
     check("8l the reasons are the fixed escalation set",
-          set(pipeline.PATCH_ESCALATION_REASONS) == {
+          set(patching.PATCH_ESCALATION_REASONS) == {
               "malformed", "index_mismatch", "empty_line", "unchanged",
               "error", "faith_error", "untargetable", "whipsaw", "disabled",
               "exhausted", "validate"},
-          f"{pipeline.PATCH_ESCALATION_REASONS}")
+          f"{patching.PATCH_ESCALATION_REASONS}")
 
 
 def case_9_sizing_and_jobs() -> None:
-    default = pipeline._patch_max_tokens(cfg())
+    default = chunking._patch_max_tokens(cfg())
     check("9a sizing: PATCH sends TRANSLATE's wire cap, translate_max_output_tokens",
-          default == pipeline._cfg_value(cfg(), "translate_max_output_tokens"),
+          default == util._cfg_value(cfg(), "translate_max_output_tokens"),
           f"{default}")
-    tuned = pipeline._patch_max_tokens(cfg(translate_max_output_tokens=20000))
+    tuned = chunking._patch_max_tokens(cfg(translate_max_output_tokens=20000))
     check("9b sizing: the wire cap follows the configured value", tuned == 20000,
           f"{tuned}")
     tight = cfg()
     tight["providers"]["translator"] = [{**BLOCK, "max_tokens": 8192}]
     check("9c sizing: a tight block does not shrink the wire cap PATCH sends",
-          pipeline._patch_max_tokens(tight) == default, "")
+          chunking._patch_max_tokens(tight) == default, "")
     valid = {"targets": [5], "issues": [], "feedback_mark": 0}
-    check("9d job: a complete job is valid", pipeline._valid_patch_job(valid))
+    check("9d job: a complete job is valid", patching._valid_patch_job(valid))
     for name, job in [("None", None), ("no targets", {**valid, "targets": []}),
                       ("bool target", {**valid, "targets": [True]}),
                       ("line 0", {**valid, "targets": [0]}),
@@ -367,13 +367,13 @@ def case_9_sizing_and_jobs() -> None:
                       ("negative mark", {**valid, "feedback_mark": -1}),
                       ("bool mark", {**valid, "feedback_mark": False})]:
         check(f"9e job: {name} is not a runnable job",
-              not pipeline._valid_patch_job(job), f"{job}")
+              not patching._valid_patch_job(job), f"{job}")
     check("9f cite: single, list, range and 'and'",
-          pipeline._cited_lines("Line 3: x; Lines 5, 7 and 9; lines 11-13", 40)
+          chunking._cited_lines("Line 3: x; Lines 5, 7 and 9; lines 11-13", 40)
           == [3, 5, 7, 9, 11, 12, 13],
-          f"{pipeline._cited_lines('Line 3: x; Lines 5, 7 and 9; lines 11-13', 40)}")
+          f"{chunking._cited_lines('Line 3: x; Lines 5, 7 and 9; lines 11-13', 40)}")
     check("9g cite: no citation is an empty list",
-          pipeline._cited_lines("the tone drifts", 40) == [], "")
+          chunking._cited_lines("the tone drifts", 40) == [], "")
 
 
 def case_10_hardening() -> None:
@@ -419,7 +419,7 @@ def case_10_hardening() -> None:
     declined = {"considered": False, "contaminated_terms": [], "errors": ["x"]}
     check("10i investigation: errors with nothing considered do not block",
           select(fail(5), investigation=declined) == [5], "")
-    cite = pipeline._cited_lines
+    cite = chunking._cited_lines
     for text in ("Lines 10 to 12: split", "Lines 10 through 12: split",
                  "Lines 10 thru 12: split", "LINES 10 TO 12: split"):
         check(f"10j cite: {text!r} is the range 10-12", cite(text, 40) == [10, 11, 12],
@@ -460,7 +460,7 @@ def case_10_hardening() -> None:
 
 
 def case_11_blank_aware_windows() -> None:
-    win = pipeline._build_patch_windows
+    win = patching._build_patch_windows
     check("11a windows: an empty line inside the window does not count toward w",
           win(SRC_GAP, CUR, [21], 3) == [(17, 24)], f"{win(SRC_GAP, CUR, [21], 3)}")
     check("11b windows: the same on the right of a target",
@@ -485,7 +485,7 @@ def case_11_blank_aware_windows() -> None:
               and all(any(a <= t <= b for a, b in spans) for t in targets),
               f"{spans} {non_empty}")
     spans = win(SRC_GAP, CUR, [21], 3)
-    text = pipeline._render_patch_windows(SRC_GAP, CUR, [21], spans)
+    text = patching._render_patch_windows(SRC_GAP, CUR, [21], spans)
     check("11g render: an empty line inside a span keeps its own i",
           "i=20\n" in text, text[:200])
     flood = ["第1句。"] + [""] * 5000 + ["末句。"]

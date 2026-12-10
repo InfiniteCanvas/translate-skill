@@ -7,12 +7,10 @@ production caller and test resolves names on the defining submodule object
 (glossary.store, glossary.balance, glossary.verify); this facade is never a
 call site.
 
-Re-exports resolve lazily (PEP 562 module __getattr__): an eager facade
-would import verify at package init, and verify name-binds
-fill/_lang_name from lib.pipeline at import time while pipeline itself
-imports glossary.store -- a circular import through a partially
-initialized pipeline. Lazy resolution keeps package init
-side-effect-free in every import order.
+Re-exports resolve lazily (PEP 562 module __getattr__), the uniform facade
+mechanism across the domain packages: package init stays side-effect-free
+and cycle-safe in every import order, whichever submodule a caller imports
+first.
 """
 
 from importlib import import_module

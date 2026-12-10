@@ -15,10 +15,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from lib import config, pipeline, project
+from lib import config, project
 from lib.glossary import balance, store as glossary
 from lib.llm import consensus, errors as llm_errors, extract as llm_extract
-from lib.pipeline import _lang_name, fill
+from lib.pipeline import templates
+from lib.pipeline.templates import _lang_name, fill
 
 KINDS = ("mistranslation", "wrong_language", "definition", "category",
          "variant", "duplicate", "collision", "mundane", "other")
@@ -183,7 +184,7 @@ def _model_findings(
                 for entry in batch
             )
             prompt = fill(
-                pipeline._load_template(
+                templates._load_template(
                     project.paths(project_dir)["templates"], "glossary_review.md"
                 ),
                 {

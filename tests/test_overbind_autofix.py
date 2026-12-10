@@ -1,6 +1,6 @@
 """Tests for the FAITH-rejection remediation policy (run_chapter).
 
-The policy under test (pipeline._record_term_declines + _contested_term +
+The policy under test (pipeline.chapter._record_term_declines + _contested_term +
 _handle_overbind, driven by the FAITH stage): a rejection whose review reasons
 retranslation cannot fix now has two structural exits, and one ordinary one.
 
@@ -21,7 +21,7 @@ retranslation cannot fix now has two structural exits, and one ordinary one.
 - Confirmed terms with a "keep" action: warn only, glossary untouched, the
   loop continues and gives up at the cap as before.
 
-The provider seams follow the suite's established convention: pipeline._chat
+The provider seams follow the suite's established convention: chat._chat
 monkeypatched for the reviewer/translator/glossary/annotator jobs (the fake's
 branch order is load-bearing, mock_server.py prompt sniffing) and
 llm.consensus.chat swapped for the verify job the investigation calls (the
@@ -58,7 +58,9 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline, project
+from lib import config, project
+from lib.pipeline import chapter
+from lib.pipeline import chat as chat_mod
 from lib.glossary import store as glossary, verify
 from lib.llm import consensus as llm_consensus
 from lib.logs import logger
@@ -124,25 +126,25 @@ def run(proj: Path, chat, consensus_chat=None, **kwargs):
         return consensus_chat(prompt, chapter)
 
     logger._run_path = None
-    real_chat = pipeline._chat
-    pipeline._chat = chat
+    real_chat = chat_mod._chat
+    chat_mod._chat = chat
     outcome, out, exc = None, None, None
     buf = io.StringIO()
     try:
         llm_consensus.chat = consensus_stub
         with contextlib.redirect_stdout(buf):
-            outcome = pipeline.run_chapter(proj, CHAPTER, config.load_config(proj),
+            outcome = chapter.run_chapter(proj, CHAPTER, config.load_config(proj),
                                            **kwargs)
     except Exception as caught:
         exc = caught
     finally:
-        pipeline._chat = real_chat
+        chat_mod._chat = real_chat
         llm_consensus.chat = orig_consensus
     return outcome, buf.getvalue(), verify_prompts, exc
 
 
 def reviewer_script(verdicts: list[tuple[bool, list[str]]]):
-    """pipeline._chat fake: the reviewer fails/succeeds per attempt in order;
+    """chat._chat fake: the reviewer fails/succeeds per attempt in order;
     every other job answers in the test_cleanup_flow shapes. Translator calls
     are collected so the retry's glossary section can be inspected."""
     translator_prompts: list[str] = []
@@ -433,7 +435,7 @@ def case_e_whipsaw_exempts_a_just_retired_term() -> None:
 def case_f_unit_shapes() -> None:
     """_contested_term's sawtooth contract and the action aggregation in
     _merge/_contamination (keep-wins across batches and chapters)."""
-    contested = pipeline._contested_term
+    contested = chapter._contested_term
     check("F1 decline -> comply -> decline is contested",
           contested([["甲"], [], ["甲"]]) == "甲", "")
     check("F2 decline -> decline has no compliance in between",

@@ -34,11 +34,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from lib import config, pipeline, project
+from lib import config, project
 from lib.notes import tn
 from lib.llm import consensus, errors as llm_errors, extract as llm_extract
 from lib.logs import logger
-from lib.pipeline import _lang_name, fill
+from lib.pipeline import templates, util
+from lib.pipeline.templates import _lang_name, fill
 
 KINDS = ("restates", "overexplains", "wrong", "misanchored")
 SEVERITIES = ("warn", "info")
@@ -104,7 +105,7 @@ def _selected_files(project_dir: Path, manifest: list[dict],
     notes sidecar (chapters without one are skipped silently -- there is
     nothing to audit)."""
     if chapters is not None:
-        return pipeline.parse_range(chapters, manifest)
+        return util.parse_range(chapters, manifest)
     ordered = sorted(manifest, key=lambda e: int(e.get("order", 0)))
     return [
         str(entry["file"]) for entry in ordered
@@ -227,7 +228,7 @@ def _model_findings(
         try:
             lines = "\n".join(json.dumps(unit, ensure_ascii=False) for unit in batch)
             prompt = fill(
-                pipeline._load_template(
+                templates._load_template(
                     project.paths(project_dir)["templates"], "notes_review.md"
                 ),
                 {

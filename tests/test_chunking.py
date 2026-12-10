@@ -46,7 +46,7 @@ bounds -- never the whole chapter.
 Mechanics mirror tests/test_retry_feedback.py: TemporaryDirectory sandbox
 projects (source chapter without frontmatter, accurate chapters.json,
 config.json, empty glossary.json, draft/ + translated/), and a
-monkeypatched pipeline._chat that records {"job", "prompt", "max_tokens"}
+monkeypatched chat._chat that records {"job", "prompt", "max_tokens"}
 per call and answers translate calls by echoing the numbered source data
 parsed out of the prompt's "### Source Data" section (mock_server.py
 conventions). Chunking is forced with a small translate_max_output_tokens
@@ -74,7 +74,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline, project
+from lib import config, project
+from lib.pipeline import chapter, chat, chunking
 
 PASSED = 0
 FAILED: list[str] = []
@@ -151,7 +152,7 @@ def echo_response(entries: list[dict]) -> str:
 def make_fake_chat(calls: list[dict],
                    translate_scripts: list | None = None,
                    verdicts: list[tuple[str, list[str]]] | None = None):
-    """pipeline._chat replacement: records {"job", "prompt", "max_tokens"}
+    """chat._chat replacement: records {"job", "prompt", "max_tokens"}
     per call. Translate calls consume one entry of translate_scripts (a
     callable numbered-source -> response string); when the queue is empty
     (or None) they echo coverage. Verdicts pop from verdicts (default
@@ -233,8 +234,8 @@ def case_1_packing() -> None:
     computations; a small source is exactly one chunk; the per-line cost
     itself is pinned (LINE -> 30, the 10-line chapter -> 300)."""
     big = [LINE] * 10
-    plan = pipeline._pack_chunks(big, MAX_OUT, ESCALATED, MAX_OUT)
-    again = pipeline._pack_chunks(big, MAX_OUT, ESCALATED, MAX_OUT)
+    plan = chunking._pack_chunks(big, MAX_OUT, ESCALATED, MAX_OUT)
+    again = chunking._pack_chunks(big, MAX_OUT, ESCALATED, MAX_OUT)
     check("1a packing: bounds identical across two computations",
           plan == again, f"plan={plan} again={again}")
     check("1b packing: multi-chapter source splits (4/4/2)",
@@ -245,7 +246,7 @@ def case_1_packing() -> None:
           all(hi > lo for lo, hi, _cap in plan), f"plan={plan}")
     budget = MAX_OUT * 4 // 5
     fits = all(
-        sum(pipeline._line_output_cost(ln) for ln in big[lo:hi]) + 256 <= budget
+        sum(chunking._line_output_cost(ln) for ln in big[lo:hi]) + 256 <= budget
         for lo, hi, _cap in plan
     )
     check("1d packing: each chunk's estimated cost fits the budget",
@@ -254,17 +255,17 @@ def case_1_packing() -> None:
           [lo for lo, _hi, _cap in plan] == [0, 4, 8] and plan[-1][1] == 10,
           f"plan={plan}")
     small = ["第一行。", "第二行。", "第三行。"]
-    plan_small = pipeline._pack_chunks(small, MAX_OUT, ESCALATED, MAX_OUT)
+    plan_small = chunking._pack_chunks(small, MAX_OUT, ESCALATED, MAX_OUT)
     check("1f packing: small source -> exactly 1 chunk",
           [(lo, hi) for lo, hi, _cap in plan_small] == [(0, 3)],
           f"plan={plan_small}")
     check("1g packing: per-line cost pinned (LINE -> 30, chapter -> 300)",
-          pipeline._line_output_cost(LINE) == 30
-          and sum(pipeline._line_output_cost(ln) for ln in big) == 300,
-          f"LINE={pipeline._line_output_cost(LINE)}")
+          chunking._line_output_cost(LINE) == 30
+          and sum(chunking._line_output_cost(ln) for ln in big) == 300,
+          f"LINE={chunking._line_output_cost(LINE)}")
     check("1h packing: whole chapter under the budget -> one chunk",
           [(lo, hi) for lo, hi, _cap in
-           pipeline._pack_chunks(small, 8192, 12288, 8192)] == [(0, 3)])
+           chunking._pack_chunks(small, 8192, 12288, 8192)] == [(0, 3)])
 
 
 def case_2_oversized_fail_fast() -> None:
@@ -275,14 +276,14 @@ def case_2_oversized_fail_fast() -> None:
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), "proj", lines)
         calls: list[dict] = []
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls)
         try:
             outcome, _out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md",
+                chapter.run_chapter, proj, "CHAPTER_0001.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         check("2a fail-fast: no exception escapes run_chapter",
               exc is None, f"exc={exc!r}")
         check("2b fail-fast: outcome needs-review after 3 attempt failures",
@@ -313,14 +314,14 @@ def case_3_singleton_escalated() -> None:
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), "proj", lines)
         calls: list[dict] = []
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls)
         try:
             outcome, _out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md",
+                chapter.run_chapter, proj, "CHAPTER_0001.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         check("3a singleton: chapter translates",
               exc is None and outcome == "translated",
               f"outcome={outcome} exc={exc!r}")
@@ -359,14 +360,14 @@ def case_4_escalating_retry() -> None:
                   for e in entries[:-1]]}, ensure_ascii=False),
             echo_response,
         ]
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls, translate_scripts=scripts)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls, translate_scripts=scripts)
         try:
             outcome, _out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md",
+                chapter.run_chapter, proj, "CHAPTER_0001.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         tcalls = translate_calls(calls)
         check("4a escalation: truncating chunk recovers and translates",
               exc is None and outcome == "translated",
@@ -396,14 +397,14 @@ def case_4_escalating_retry() -> None:
                      for e in entries])}, ensure_ascii=False),
             echo_response,
         ]
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls, translate_scripts=scripts)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls, translate_scripts=scripts)
         try:
             outcome, _out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md",
+                chapter.run_chapter, proj, "CHAPTER_0001.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         tcalls = translate_calls(calls)
         check("4e same-cap: duplicate-index chunk recovers and translates",
               exc is None and outcome == "translated",
@@ -432,14 +433,14 @@ def case_5_persistence_resume() -> None:
         proj = make_project(Path(td), "proj", lines)
         seed_state(proj, seeds, title="Seeded Title")
         calls: list[dict] = []
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls)
         try:
             outcome, out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md",
+                chapter.run_chapter, proj, "CHAPTER_0001.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         tcalls = translate_calls(calls)
         check("5a resume: chapter translates",
               exc is None and outcome == "translated",
@@ -480,14 +481,14 @@ def case_5_persistence_resume() -> None:
                     ["Seed line 9.", "Seed line 10."]],
                    title="Seeded Title")
         calls: list[dict] = []
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls)
         try:
             outcome, _out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md",
+                chapter.run_chapter, proj, "CHAPTER_0001.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         check("5h complete: loop skipped, chapter finishes with 0 translate "
               "calls",
               exc is None and outcome == "translated"
@@ -506,14 +507,14 @@ def case_5_persistence_resume() -> None:
         seed_state(proj, [["Seed line 1.", "Seed line 2."]],
                    title="Seeded Title")
         calls: list[dict] = []
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls)
         try:
             outcome, out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md",
+                chapter.run_chapter, proj, "CHAPTER_0001.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         check("5j drift: mismatched seeds discarded, chapter retranslates",
               exc is None and outcome == "translated"
               and len(translate_calls(calls)) == 3,
@@ -539,14 +540,14 @@ def case_6_gate_failure_clears_chunks() -> None:
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), "proj", lines, {"max_attempts": 2})
         calls: list[dict] = []
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls, translate_scripts=[filler] * 4)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls, translate_scripts=[filler] * 4)
         try:
             outcome, _out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md",
+                chapter.run_chapter, proj, "CHAPTER_0001.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         check("6a gate-clear: VALIDATE failure -> needs-review",
               exc is None and outcome == "needs-review",
               f"outcome={outcome} exc={exc!r}")
@@ -578,14 +579,14 @@ def case_7_pinned_feedback_slicing() -> None:
         proj = make_project(Path(td), "proj", lines)
         calls: list[dict] = []
         verdicts = [("FAILURE", ["Line 2: wrong term"]), ("SUCCESS", [])]
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls, verdicts=verdicts)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls, verdicts=verdicts)
         try:
             outcome, _out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md",
+                chapter.run_chapter, proj, "CHAPTER_0001.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         check("7a pinned: chapter translates after the rejection",
               exc is None and outcome == "translated",
               f"outcome={outcome} exc={exc!r}")

@@ -10,7 +10,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import pipeline
+from lib.pipeline import schemas
 from lib.notes import tn
 
 PASSED = 0
@@ -217,9 +217,9 @@ def case_7_sidecar_category() -> None:
 
 
 def case_8_notes_schema() -> None:
-    """pipeline.NOTES_SCHEMA: 'category' is an optional property with the
+    """schemas.NOTES_SCHEMA: 'category' is an optional property with the
     NOTE_CATEGORIES enum (not required -- tn.process defaults to 'other')."""
-    items = pipeline.NOTES_SCHEMA["properties"]["notes"]["items"]
+    items = schemas.NOTES_SCHEMA["properties"]["notes"]["items"]
     props = items["properties"]
     check("8a schema: 'category' property present with the enum",
           props.get("category")

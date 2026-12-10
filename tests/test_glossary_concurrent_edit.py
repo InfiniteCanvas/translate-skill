@@ -9,7 +9,7 @@ was therefore reverted by the stage's own save, silently, because the
 write succeeded.
 
 This drives the real stage through run_chapter (the suite's established
-convention: pipeline._chat stubbed, no provider contacted) with the edit
+convention: chat._chat stubbed, no provider contacted) with the edit
 made from inside the stubbed translator call -- i.e. exactly while the
 chapter is in flight -- and asserts that BOTH the stage's own addition
 and the concurrent edit are on disk afterwards.
@@ -40,7 +40,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline
+from lib import config
+from lib.pipeline import chapter, chat
 from lib.glossary import store as glossary
 from lib.logs import logger
 
@@ -131,14 +132,14 @@ def case_concurrent_edit_survives() -> None:
                     term["translation"] = "edited by the human"
             glossary.save(project_dir, g)
 
-        real = pipeline._chat
-        pipeline._chat = fake_chat(concurrent_edit)
+        real = chat._chat
+        chat._chat = fake_chat(concurrent_edit)
         logger._run_path = None
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                outcome = pipeline.run_chapter(proj, CHAPTER, config.load_config(proj))
+                outcome = chapter.run_chapter(proj, CHAPTER, config.load_config(proj))
         finally:
-            pipeline._chat = real
+            chat._chat = real
         g = glossary.load(proj)
         by_src = {t["source"]: t for t in g["terms"]}
         check("1a the chapter ran", outcome == "translated", str(outcome))
@@ -162,14 +163,14 @@ def case_concurrent_retirement_survives() -> None:
         def concurrent_edit(project_dir: Path) -> None:
             glossary.retire(project_dir, ["旧条目"])
 
-        real = pipeline._chat
-        pipeline._chat = fake_chat(concurrent_edit)
+        real = chat._chat
+        chat._chat = fake_chat(concurrent_edit)
         logger._run_path = None
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                pipeline.run_chapter(proj, CHAPTER, config.load_config(proj))
+                chapter.run_chapter(proj, CHAPTER, config.load_config(proj))
         finally:
-            pipeline._chat = real
+            chat._chat = real
         g = glossary.load(proj)
         by_src = {t["source"]: t for t in g["terms"]}
         check("2a the retired entry is gone", "旧条目" not in by_src,
@@ -187,7 +188,7 @@ def case_unit_shapes() -> None:
     left alone."""
     g = {"terms": [{"source": "甲", "translation": "A"},
                    {"source": "乙", "translation": "B"}]}
-    snap = pipeline._glossary_terms_snapshot(g)
+    snap = chapter._glossary_terms_snapshot(g)
     check("3a the snapshot keys by source",
           snap == {"甲": {"source": "甲", "translation": "A"},
                    "乙": {"source": "乙", "translation": "B"}},
@@ -206,7 +207,7 @@ def case_unit_shapes() -> None:
         live = {"terms": [{"source": "甲", "translation": "A2"},
                           {"source": "丙", "translation": "C"}],
                 "retired": ["乙"]}
-        pipeline._save_glossary_changes(proj, live, snap)
+        chapter._save_glossary_changes(proj, live, snap)
         out = glossary.load(proj)
         by_src = {t["source"]: t["translation"] for t in out["terms"]}
         check("3b the changed entry was written",

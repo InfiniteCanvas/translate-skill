@@ -1,8 +1,9 @@
 """Shared exception base for the pipeline's fatal channel.
 
-`PipelineError` lives here, not in `pipeline.py`, so the llm package can build
-on it without an import cycle: `pipeline` imports `lib.llm` (for every provider
-call), so the llm modules may not import `pipeline` at module level.
+`PipelineError` lives here, not in the pipeline package, so the llm package
+can build on it without an import cycle: the pipeline package imports `lib.llm`
+(pipeline.chat wraps every provider call), so the llm modules resolve pipeline
+names function-locally rather than at module level.
 
 The reason it is a separate leaf module at all is one property. The pipeline's
 stage guards are all written as

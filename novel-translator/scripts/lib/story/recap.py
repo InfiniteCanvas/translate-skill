@@ -168,10 +168,10 @@ def _default_chat(project_dir: Path, cfg: dict,
     `chapter` is the chapter whose tier-2 bucket the exchange belongs in --
     for a backfill that is the PREDECESSOR being summarized, not the chapter
     currently being translated."""
-    from lib import pipeline
+    from lib.pipeline import chat as chat_mod
 
     def chat(prompt: str) -> str:
-        return pipeline._chat(project_dir, cfg, "recap", prompt,
+        return chat_mod._chat(project_dir, cfg, "recap", prompt,
                               json_schema=RECAP_SCHEMA, chapter=chapter)
 
     return chat
@@ -186,14 +186,14 @@ def _generate(project_dir: Path, cfg: dict, chapter_title: str, body: str,
     `chapter` only selects the tier-2 bucket when `chat` is the default
     (tests pass a stub and observe nothing). Raises on any failure (callers
     treat recap generation as advisory)."""
-    from lib import pipeline
+    from lib.pipeline import templates
 
-    tpl = pipeline._load_template(project.paths(project_dir)["templates"], "recap.md")
-    prompt = pipeline.fill(
+    tpl = templates._load_template(project.paths(project_dir)["templates"], "recap.md")
+    prompt = templates.fill(
         tpl,
         {
-            "source_lang": pipeline._lang_name(cfg.get("source_lang", "")),
-            "target_lang": pipeline._lang_name(cfg.get("target_lang", "")),
+            "source_lang": templates._lang_name(cfg.get("source_lang", "")),
+            "target_lang": templates._lang_name(cfg.get("target_lang", "")),
             "previous_recap": previous_recap or "",
             "chapter_title": chapter_title or "",
             "chapter_text": body,

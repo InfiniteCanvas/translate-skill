@@ -1,4 +1,4 @@
-"""Tests for neighbor-chapter reference context: pipeline.build_neighbor_section
+"""Tests for neighbor-chapter reference context: templates.build_neighbor_section
 and its [Reference Chapters] injection into the TRANSLATE and FAITH prompts.
 
 context_prev_chapters / context_next_chapters (DEFAULTS 1 / 1, 0 = off) select
@@ -31,12 +31,12 @@ TemporaryDirectory sandbox built with test_sync's write_source pattern
 an accurate chapters.json manifest, a config.json with a one-block
 translator, an empty glossary.json, and the draft/ + translated/ dirs
 run_chapter persists state and output into), and all model calls go through
-a monkeypatched pipeline._chat whose responses are sniffed from the prompt
+a monkeypatched chat._chat whose responses are sniffed from the prompt
 content exactly like tests/mock_server.py: "verdict" -> FAITH reviewer,
 '"recap"' -> story recap, '"terms"' -> glossary expansion,
 '"notes"'/'"note"' -> note generation, anything else -> the TRANSLATE call.
-pipeline.py imports the whole lib package (requests, ebooklib, pillow,
-pyyaml).
+the pipeline package imports the whole lib package (requests, ebooklib,
+pillow, pyyaml).
 
 Self-contained PASS/FAIL script (no pytest). Run from anywhere:
 
@@ -59,7 +59,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline, project
+from lib import config, project
+from lib.pipeline import chapter, chat, templates
 
 PASSED = 0
 FAILED: list[str] = []
@@ -103,7 +104,7 @@ def sniff(prompt: str) -> str:
 
 
 def make_fake_chat(calls: list[dict], verdicts: list[tuple[str, list[str]]]):
-    """pipeline._chat replacement: records {"job", "prompt"} per call and
+    """chat._chat replacement: records {"job", "prompt"} per call and
     answers from the scripted verdict queue / canned role responses."""
 
     def fake(project_dir, cfg, job, prompt, json_schema=None, max_tokens=None,
@@ -201,7 +202,7 @@ def case_1_unit_middle_full() -> None:
     next chapter's source -- never a next translation that does not exist."""
     with tempfile.TemporaryDirectory() as td:
         paths = make_unit_root(Path(td), {"CHAPTER_0001.md": PREV_TRANSLATION})
-        got = pipeline.build_neighbor_section(paths, MANIFEST, "CHAPTER_0002.md", {})
+        got = templates.build_neighbor_section(paths, MANIFEST, "CHAPTER_0002.md", {})
         check("1a unit: block starts with the [Reference Chapters] header",
               got.startswith("[Reference Chapters]"), f"got {got[:80]!r}")
         check("1b unit: framing forbids translating the neighbors",
@@ -227,11 +228,11 @@ def case_2_unit_counts_zero() -> None:
     """Both counts 0 -> the empty string, before any file access."""
     with tempfile.TemporaryDirectory() as td:
         paths = make_unit_root(Path(td))
-        got = pipeline.build_neighbor_section(
+        got = templates.build_neighbor_section(
             paths, MANIFEST, "CHAPTER_0002.md",
             {"context_prev_chapters": 0, "context_next_chapters": 0})
         check("2a unit: counts 0/0 -> ''", got == "", f"got {got!r}")
-        got_one_side = pipeline.build_neighbor_section(
+        got_one_side = templates.build_neighbor_section(
             paths, MANIFEST, "CHAPTER_0002.md",
             {"context_prev_chapters": 0, "context_next_chapters": 1})
         check("2b unit: one-sided count still renders the other side",
@@ -244,13 +245,13 @@ def case_3_unit_first_and_last() -> None:
     the last chapter has no Next block (its Previous carries chapter 2)."""
     with tempfile.TemporaryDirectory() as td:
         paths = make_unit_root(Path(td))
-        first = pipeline.build_neighbor_section(paths, MANIFEST, "CHAPTER_0001.md", {})
+        first = templates.build_neighbor_section(paths, MANIFEST, "CHAPTER_0001.md", {})
         check("3a unit: chapter 1 has no Previous block",
               "Previous" not in first, f"got {first!r}")
         check("3b unit: chapter 1 still sees chapter 2's source",
               "--- Next chapter (source) ---" in first and "Beta one." in first,
               f"got {first!r}")
-        last = pipeline.build_neighbor_section(paths, MANIFEST, "CHAPTER_0003.md", {})
+        last = templates.build_neighbor_section(paths, MANIFEST, "CHAPTER_0003.md", {})
         check("3c unit: last chapter has no Next block",
               "Next" not in last, f"got {last!r}")
         check("3d unit: last chapter still sees chapter 2's source",
@@ -264,14 +265,14 @@ def case_4_unit_missing_pieces() -> None:
     is empty."""
     with tempfile.TemporaryDirectory() as td:
         paths = make_unit_root(Path(td))
-        got = pipeline.build_neighbor_section(paths, MANIFEST, "CHAPTER_0002.md", {})
+        got = templates.build_neighbor_section(paths, MANIFEST, "CHAPTER_0002.md", {})
         check("4a unit: prev without a translation ships source-only",
               "--- Previous chapter (source) ---" in got
               and "--- Previous chapter (translation) ---" not in got,
               f"got {got!r}")
         orphan = [{"file": "CHAPTER_0004.md", "number": 4, "order": 3,
                    "status": "pending"}]
-        got_orphan = pipeline.build_neighbor_section(
+        got_orphan = templates.build_neighbor_section(
             paths, MANIFEST + orphan, "CHAPTER_0002.md",
             {"context_prev_chapters": 0, "context_next_chapters": 2})
         check("4b unit: neighbor with unreadable source drops out silently",
@@ -279,11 +280,11 @@ def case_4_unit_missing_pieces() -> None:
               and "Gamma one." in got_orphan, f"got {got_orphan!r}")
         alone = [{"file": "CHAPTER_0002.md", "number": 2, "order": 0,
                   "status": "pending"}]
-        got_empty = pipeline.build_neighbor_section(
+        got_empty = templates.build_neighbor_section(
             paths, alone, "CHAPTER_0002.md", {})
         check("4c unit: manifest with no qualifying neighbor -> ''",
               got_empty == "", f"got {got_empty!r}")
-        got_absent = pipeline.build_neighbor_section(
+        got_absent = templates.build_neighbor_section(
             paths, MANIFEST, "CHAPTER_0099.md", {})
         check("4d unit: file absent from the manifest -> ''",
               got_absent == "", f"got {got_absent!r}")
@@ -295,7 +296,7 @@ def case_5_unit_prev_window() -> None:
     translation."""
     with tempfile.TemporaryDirectory() as td:
         paths = make_unit_root(Path(td), {"CHAPTER_0001.md": PREV_TRANSLATION})
-        got = pipeline.build_neighbor_section(
+        got = templates.build_neighbor_section(
             paths, MANIFEST, "CHAPTER_0003.md",
             {"context_prev_chapters": 2, "context_next_chapters": 0})
         check("5a unit: two Previous blocks render",
@@ -316,14 +317,14 @@ def case_6_integration_prompts() -> None:
                             {"CHAPTER_0001.md": PREV_TRANSLATION})
         calls: list[dict] = []
         verdicts = [("SUCCESS", [])]
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls, verdicts)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls, verdicts)
         try:
             outcome, _out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0002.md",
+                chapter.run_chapter, proj, "CHAPTER_0002.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         check("6a integration: run_chapter returns 'translated'",
               exc is None and outcome == "translated", f"exc={exc!r}")
         translates = [c["prompt"] for c in calls if sniff(c["prompt"]) == "translate"]
@@ -364,14 +365,14 @@ def case_7_integration_next_translation() -> None:
                              "CHAPTER_0003.md": NEXT_TRANSLATION})
         calls: list[dict] = []
         verdicts = [("SUCCESS", [])]
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls, verdicts)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls, verdicts)
         try:
             outcome, _out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0002.md",
+                chapter.run_chapter, proj, "CHAPTER_0002.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         check("7a integration: run_chapter returns 'translated'",
               exc is None and outcome == "translated", f"exc={exc!r}")
         translates = [c["prompt"] for c in calls if sniff(c["prompt"]) == "translate"]
@@ -392,14 +393,14 @@ def case_8_integration_counts_zero() -> None:
             {"CHAPTER_0001.md": PREV_TRANSLATION})
         calls: list[dict] = []
         verdicts = [("SUCCESS", [])]
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls, verdicts)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls, verdicts)
         try:
             outcome, _out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0002.md",
+                chapter.run_chapter, proj, "CHAPTER_0002.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         check("8a integration: run_chapter returns 'translated'",
               exc is None and outcome == "translated", f"exc={exc!r}")
         leaked = [c["job"] for c in calls

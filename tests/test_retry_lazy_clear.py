@@ -32,7 +32,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import pipeline
+from lib import errors
+from lib.pipeline import chapter
 from lib.notes import tn
 from lib.llm import core  # noqa: F401 - imported so the CLI modules resolve
 
@@ -108,10 +109,10 @@ def case_lazy_clear() -> None:
         before = {name: artifacts(root, name) for name in files}
 
         def boom(project_dir, file, cfg, force=False, verify_on_faith=True):
-            raise pipeline.PipelineError("provider unavailable (test)")
+            raise errors.PipelineError("provider unavailable (test)")
 
-        orig = pipeline.run_chapter
-        pipeline.run_chapter = boom
+        orig = chapter.run_chapter
+        chapter.run_chapter = boom
         raised = False
         try:
             with contextlib.redirect_stdout(io.StringIO()), \
@@ -120,10 +121,10 @@ def case_lazy_clear() -> None:
                     translate.cmd_retry(
                         argparse.Namespace(failed=False, chapters="1-2",
                                            no_verify=False), root)
-                except pipeline.PipelineError:
+                except errors.PipelineError:
                     raised = True
         finally:
-            pipeline.run_chapter = orig
+            chapter.run_chapter = orig
 
         check("1 the abort propagates out of cmd_retry", raised, "not raised")
         check("2 the attempted chapter's artifacts are cleared",

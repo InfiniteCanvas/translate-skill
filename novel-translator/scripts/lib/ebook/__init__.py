@@ -7,13 +7,10 @@ production caller and test resolves names on the defining submodule object
 (ebook.epub, ebook.cover, ebook.assemble, ebook.autobuild); this facade is never a
 call site.
 
-Re-exports resolve lazily (PEP 562 module __getattr__): an eager facade
-would import epub at package init, and epub imports
-notes.tn, whose package init would eagerly import notes.recheck -- which
-name-binds fill from lib.pipeline while pipeline itself imports
-ebook.assemble and ebook.autobuild -- a circular import through a partially
-initialized pipeline. Lazy resolution keeps package init
-side-effect-free in every import order.
+Re-exports resolve lazily (PEP 562 module __getattr__), the uniform facade
+mechanism across the domain packages: package init stays side-effect-free
+and cycle-safe in every import order, whichever submodule a caller imports
+first.
 
 The assemble() function is deliberately NOT re-exported: the name belongs
 to the ebook.assemble submodule, and a function re-export here would shadow

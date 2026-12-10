@@ -7,9 +7,10 @@ from __future__ import annotations
 import random
 from pathlib import Path
 
-from lib import pipeline, project
+from lib import project
 from lib.llm import consensus, extract as llm_extract
-from lib.pipeline import _lang_name, fill
+from lib.pipeline import templates
+from lib.pipeline.templates import _lang_name, fill
 
 PROFILE_SCHEMA: dict = {
     "type": "object",
@@ -65,7 +66,7 @@ def generate_profile(
         raise ProfileError("sampled chapters contained no text")
 
     prompt = fill(
-        pipeline._load_template(
+        templates._load_template(
             project.paths(project_dir)["templates"], "style_profile.md",
             error=ProfileError,
         ),

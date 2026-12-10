@@ -61,6 +61,8 @@ from lib.glossary import store as glossary, verify as verify_mod
 from lib.llm import consensus, core as llm_core, errors as llm_errors, extract as llm_extract, probe as llm_probe
 from lib.logs import dashboard, logger, report
 from lib.notes import recheck as tn_recheck, tn
+from lib.pipeline import chapter, chat, schemas, templates, util
+from lib.pipeline import state as state_mod
 from lib.review import fix, glossary as review, notes as review_notes
 from lib.story import profile as profile_mod, recap as story, styles as styles_mod
 
@@ -951,7 +953,7 @@ def cmd_status(args: argparse.Namespace, project_dir: Path) -> int:
 
     rows: list[tuple[str, str, str, str, str]] = []
     for entry in entries:
-        state = pipeline.load_state(paths["draft"], entry["file"])
+        state = state_mod.load_state(paths["draft"], entry["file"])
         attempts = "-" if state is None else str(state.get("attempt", 0))
         rows.append(
             (
@@ -999,7 +1001,7 @@ def cmd_status(args: argparse.Namespace, project_dir: Path) -> int:
             if entry.get("status") != "needs-review":
                 continue
             file = entry["file"]
-            state = pipeline.load_state(paths["draft"], file)
+            state = state_mod.load_state(paths["draft"], file)
             if state is None:
                 print(f"\n{file} (attempt -):\n    (no state file)")
                 continue
@@ -1037,10 +1039,10 @@ def cmd_translate(args: argparse.Namespace, project_dir: Path) -> int:
             print("[ok] nothing to translate (no pending or in-progress chapters; needs-review chapters require 'retry')")
             return 0
     else:
-        files = pipeline.parse_range(args.chapters, manifest)
+        files = util.parse_range(args.chapters, manifest)
 
     print(f"[init] translating {len(files)} chapter(s)" + (" (force)" if force else ""))
-    results = pipeline.run_range(project_dir, files, cfg, force=force,
+    results = chapter.run_range(project_dir, files, cfg, force=force,
                                 verify_on_faith=not bool(getattr(args, "no_verify", False)))
     _run_end(project_dir, "translate", "completed", results)
 
@@ -1071,7 +1073,7 @@ def cmd_retry(args: argparse.Namespace, project_dir: Path) -> int:
             print("[ok] no needs-review chapters to retry")
             return 0
     else:
-        files = pipeline.parse_range(args.chapters, manifest)
+        files = util.parse_range(args.chapters, manifest)
     paths = project.paths(project_dir)
 
     def clear_one(file: str) -> None:
@@ -1092,7 +1094,7 @@ def cmd_retry(args: argparse.Namespace, project_dir: Path) -> int:
         project.save_manifest(project_dir, manifest_now)
         print(f"[init] {file}: cleared artifacts, status pending")
 
-    results = pipeline.run_range(project_dir, files, cfg, force=False,
+    results = chapter.run_range(project_dir, files, cfg, force=False,
                                 verify_on_faith=not bool(getattr(args, "no_verify", False)),
                                 prepare=clear_one)
     _run_end(project_dir, "retry", "completed", results)
@@ -1111,7 +1113,7 @@ def cmd_retry(args: argparse.Namespace, project_dir: Path) -> int:
 
 def cmd_mark(args: argparse.Namespace, project_dir: Path) -> int:
     manifest = _load_manifest(project_dir)
-    files = pipeline.parse_range(args.chapters, manifest)
+    files = util.parse_range(args.chapters, manifest)
     paths = project.paths(project_dir)
 
     if args.status == "translated":
@@ -1133,7 +1135,7 @@ def cmd_mark(args: argparse.Namespace, project_dir: Path) -> int:
 def cmd_tn(args: argparse.Namespace, project_dir: Path) -> int:
     cfg = _load_config(project_dir)
     manifest = _load_manifest(project_dir)
-    files = pipeline.parse_range(args.chapters, manifest)
+    files = util.parse_range(args.chapters, manifest)
     _run_start(project_dir, cfg, manifest, "tn",
                dry_run=bool(args.dry_run), chapters=len(files))
     result = tn_recheck.recheck_chapters(
@@ -1169,7 +1171,7 @@ def cmd_recap(args: argparse.Namespace, project_dir: Path) -> int:
     """
     cfg = _load_config(project_dir)
     manifest = _load_manifest(project_dir)
-    files = pipeline.parse_range(args.chapters, manifest)
+    files = util.parse_range(args.chapters, manifest)
     _run_start(project_dir, cfg, manifest, "recap", chapters=len(files))
     paths = project.paths(project_dir)
     done: list[str] = []
@@ -1604,12 +1606,12 @@ def cmd_glossary_expand(args: argparse.Namespace, project_dir: Path) -> int:
     cfg = _load_config(project_dir)
     manifest = _load_manifest(project_dir)
     _probe_glossary(project_dir)
-    files = pipeline.parse_range(args.chapters, manifest)
+    files = util.parse_range(args.chapters, manifest)
     _run_start(project_dir, cfg, manifest, "glossary expand",
                chapters=len(files))
     paths = project.paths(project_dir)
-    template = pipeline._load_template(paths["templates"], "glossary_expand.md")
-    merge_template = pipeline._load_template(paths["templates"], "glossary_merge.md")
+    template = templates._load_template(paths["templates"], "glossary_expand.md")
+    merge_template = templates._load_template(paths["templates"], "glossary_merge.md")
     g = glossary.load(project_dir)
     applied: list[str] = []
     skipped: list[str] = []
@@ -1630,8 +1632,8 @@ def cmd_glossary_expand(args: argparse.Namespace, project_dir: Path) -> int:
             continue
         tag = f"[CHAPTER_{int(entry.get('number', 0)):04d}]"
         try:
-            ctx = pipeline.glossary_expand_context(project_dir, cfg, file, g)
-            got, _skipped_terms = pipeline.expand_glossary_terms(
+            ctx = chapter.glossary_expand_context(project_dir, cfg, file, g)
+            got, _skipped_terms = chapter.expand_glossary_terms(
                 project_dir, cfg, file, int(entry.get("order", 0)), tag, g,
                 template, merge_template, ctx)
             glossary.save(project_dir, g)
@@ -1679,14 +1681,14 @@ def cmd_glossary_context(args: argparse.Namespace, project_dir: Path) -> int:
     manifest = _load_manifest(project_dir)
     paths = project.paths(project_dir)
     g = glossary.load(project_dir)
-    pending = pipeline.pending_context_terms(g)
+    pending = chapter.pending_context_terms(g)
     if not pending:
         print("[ok] every glossary term already carries a context")
         return 0
-    files = pipeline.parse_range(args.chapters, manifest)
+    files = util.parse_range(args.chapters, manifest)
     if not files:
         raise CliError("no chapters in range")
-    template = pipeline._load_template(paths["templates"], "glossary_context.md")
+    template = templates._load_template(paths["templates"], "glossary_context.md")
     _run_start(project_dir, cfg, manifest, "glossary context",
                chapters=len(files))
     written = 0
@@ -1702,22 +1704,22 @@ def cmd_glossary_context(args: argparse.Namespace, project_dir: Path) -> int:
         if not (paths["translated"] / file).is_file():
             print(f"[glossary] {file}: [warn] skipped - not translated yet")
             continue
-        still_pending = pipeline.pending_context_terms(g)
+        still_pending = chapter.pending_context_terms(g)
         if not still_pending:
             break
         tag = f"[CHAPTER_{int(entry.get('number', 0)):04d}]"
         try:
-            ctx = pipeline.glossary_context_context(
+            ctx = chapter.glossary_context_context(
                 project_dir, cfg, file, g, still_pending)
-            prompt = pipeline.fill(template, ctx, "glossary_context.md")
-            resp = pipeline._chat(project_dir, cfg, "glossary", prompt,
-                                  json_schema=pipeline.CONTEXTS_SCHEMA,
+            prompt = templates.fill(template, ctx, "glossary_context.md")
+            resp = chat._chat(project_dir, cfg, "glossary", prompt,
+                                  json_schema=schemas.CONTEXTS_SCHEMA,
                                   chapter=file)
             data = llm_extract.extract_json(resp)
             contexts = data.get("contexts") if isinstance(data, dict) else None
             if not isinstance(contexts, list):
                 raise ValueError("contexts is not a list")
-            applied, _skipped = pipeline.apply_contexts(g, contexts)
+            applied, _skipped = chapter.apply_contexts(g, contexts)
             glossary.save(project_dir, g)
         except pipeline.PipelineError:
             glossary.save(project_dir, g)
@@ -1730,7 +1732,7 @@ def cmd_glossary_context(args: argparse.Namespace, project_dir: Path) -> int:
             continue
         written += applied
         print(f"{tag} [ok] wrote {applied} context(s)")
-    left = pipeline.pending_context_terms(g)
+    left = chapter.pending_context_terms(g)
     _run_end(project_dir, "glossary context", "completed",
              {"written": written, "failed": failed})
     print(f"[ok] glossary context: wrote {written} context(s); "
@@ -2098,7 +2100,7 @@ def _cmd_glossary_count(args: argparse.Namespace, project_dir: Path) -> int:
     if args.chapters:
         entries = [{"file": c.file, "number": c.number}
                    for c in discovered]
-        picked = set(pipeline.parse_range(args.chapters, entries))
+        picked = set(util.parse_range(args.chapters, entries))
         chapters = [c for c in discovered if c.file in picked]
     scanned = len(chapters or discovered)
 
@@ -2621,7 +2623,7 @@ def cmd_logs(args: argparse.Namespace, project_dir: Path) -> int:
         stems: list[str] = []
     elif args.spec:
         manifest = _load_manifest(project_dir)
-        stems = [Path(f).stem for f in pipeline.parse_range(args.spec, manifest)]
+        stems = [Path(f).stem for f in util.parse_range(args.spec, manifest)]
         run_ids = _chapter_run_ids(project_dir, stems)[:last]
     else:
         stems = []

@@ -14,7 +14,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline, project
+from lib import config, project
+from lib.pipeline import templates, util
 from lib.ebook import assemble
 from lib.glossary import balance, store as glossary, verify
 from lib.llm import consensus as llm_consensus, core as llm_core
@@ -472,7 +473,7 @@ def case_a_real_prompt_carries_its_data_with_nothing_stubbed() -> None:
               "counts the rubric reasons about are stated",
               "This batch holds 1 context(s) covering 8 occurrence(s) of that "
               "term." in prompt, "")
-        template = (pipeline._SKILL_TEMPLATES / "glossary_verify.md").read_text(
+        template = (templates._SKILL_TEMPLATES / "glossary_verify.md").read_text(
             encoding="utf-8")
         write(proj / "templates" / "glossary_verify.md",
               template.replace("{{contexts}}",
@@ -493,12 +494,12 @@ def case_a_real_prompt_carries_its_data_with_nothing_stubbed() -> None:
 def case_every_shipped_verify_template_is_filled() -> None:
     """Both shipped verify templates must carry the keys their fillers supply.
 
-    pipeline.fill RAISES on a template key the mapping lacks, so a typo cannot
+    templates.fill RAISES on a template key the mapping lacks, so a typo cannot
     ship silently -- but a template that uses NO key at all is the failure mode
     that raises nothing and fills to itself. Asserting the mapping's keys appear
     in the shipped text is what closes it, for both the task template and the
     arbitrator that wraps it."""
-    shipped = pipeline._SKILL_TEMPLATES
+    shipped = templates._SKILL_TEMPLATES
     task = (shipped / "glossary_verify.md").read_text(encoding="utf-8")
     arb = (shipped / "consensus_verify.md").read_text(encoding="utf-8")
     for key in ("source_lang", "target_lang", "term", "contexts",
@@ -513,7 +514,7 @@ def case_every_shipped_verify_template_is_filled() -> None:
     mapping = {"source_lang": "Chinese", "target_lang": "English",
                "term": "{}", "contexts": "{}", "context_count": "1",
                "hit_count": "10"}
-    filled = pipeline.fill(task, mapping, "glossary_verify.md")
+    filled = templates.fill(task, mapping, "glossary_verify.md")
     check("q3 the shipped task template fills to something DIFFERENT from "
           "itself -- the check a zero-placeholder template cannot pass",
           filled != task and not re.findall(
@@ -1060,18 +1061,18 @@ def case_job_and_template_coupling() -> None:
     check("i3 verify is therefore a fan-out job and needs its own arbitration "
           "template",
           "verify" in config.CONSENSUS_JOBS, "")
-    shipped = pipeline._SKILL_TEMPLATES
+    shipped = templates._SKILL_TEMPLATES
     name = "consensus_verify.md"
     text = (shipped / name).read_text(encoding="utf-8")
     digest = hashlib.sha256((shipped / name).read_bytes()).hexdigest()
     check("i4 consensus_verify.md ships AND its current sha256 is recorded in "
           ".history.json, which is what the template-assets suite asserts",
-          digest in pipeline._shipped_revisions(name), f"digest={digest}")
+          digest in templates._shipped_revisions(name), f"digest={digest}")
     check("i5 it carries both placeholders llm.consensus.chat fills",
           "{{task_prompt}}" in text and "{{candidates_section}}" in text, "")
     for job in config.CONSENSUS_JOBS:
         ctext = (shipped / f"consensus_{job}.md").read_text(encoding="utf-8")
-        ph = set(pipeline._KEY_RE.findall(ctext))
+        ph = set(util._KEY_RE.findall(ctext))
         check(f"i5-{job} every arbitrator carries EXACTLY the two placeholders "
               "llm.consensus.chat fills (a third raises inside the merge)",
               ph == {"task_prompt", "candidates_section"}, f"got={sorted(ph)}")

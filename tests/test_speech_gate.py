@@ -2,7 +2,7 @@
 
     uv run tests/test_speech_gate.py
 
-Drives run_chapter end to end with pipeline._chat stubbed (this repo's
+Drives run_chapter end to end with chat._chat stubbed (this repo's
 established convention) and asserts the three things the gate is for:
 
 - a chapter whose translation drops a speech the source opens is REFUSED,
@@ -31,7 +31,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline, project
+from lib import config, project
+from lib.pipeline import chapter, chat
 from lib.review import findings
 from lib.logs import logger
 from lib.errors import PipelineError
@@ -111,9 +112,9 @@ def fake_chat(project_dir, cfg, job, prompt, json_schema=None,
 def run(root: Path) -> str:
     reset()
     PROMPTS.clear()
-    pipeline._chat = fake_chat
+    chat._chat = fake_chat
     cfg = config.load_config(root, SCRIPTS.parent, require_base_url=False)
-    return pipeline.run_chapter(root, "CHAPTER_0001.md", cfg)
+    return chapter.run_chapter(root, "CHAPTER_0001.md", cfg)
 
 
 def state_feedback(root: Path) -> str:
@@ -164,7 +165,7 @@ def case_a_report_tier_finding_is_recorded() -> None:
         body = ("---\nchapter_number: 1\nchapter_title: \"第1章 开始\"\n---\n"
                 "“你听我说。”\n这件事不能急。\n他站在门口，没有再往前走。\n")
         make_project(root, body)
-        pipeline._chat = fake_chat
+        chat._chat = fake_chat
         # the translation quotes a word where the source has no mark
         original = fake_chat
 
@@ -185,9 +186,9 @@ def case_a_report_tier_finding_is_recorded() -> None:
 
         reset()
         PROMPTS.clear()
-        pipeline._chat = quoting_chat
+        chat._chat = quoting_chat
         cfg = config.load_config(root, SCRIPTS.parent, require_base_url=False)
-        outcome = pipeline.run_chapter(root, "CHAPTER_0001.md", cfg)
+        outcome = chapter.run_chapter(root, "CHAPTER_0001.md", cfg)
         check("the chapter is delivered", outcome == "translated", outcome)
         records = findings.read_findings(root)
         check("the finding is recorded",

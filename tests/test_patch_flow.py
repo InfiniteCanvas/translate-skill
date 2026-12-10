@@ -2,7 +2,7 @@
 
     uv run tests/test_patch_flow.py
 
-Drives pipeline.run_chapter with an injected fake for pipeline._chat (and, for
+Drives chapter.run_chapter with an injected fake for chat._chat (and, for
 the fan-out case, for lib.llm.core.chat underneath the real llm.consensus.chat) and
 enforces the pinned goal of the PATCH stage: a FAITH rejection confined to a
 few anchored lines re-translates only those lines and re-verifies the whole
@@ -47,7 +47,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline
+from lib import config, errors
+from lib.pipeline import chapter, chat, patching, schemas, state, util
 from lib.review import findings
 from lib.llm import consensus as llm_consensus, core as llm_core
 from lib.logs import dashboard, logger
@@ -201,7 +202,7 @@ class Fake:
                            "arbitration": arbitration})
         n = self.count(kind)
         if (kind, n) in self.crash:
-            raise pipeline.PipelineError(f"simulated crash in {kind} call {n}")
+            raise errors.PipelineError(f"simulated crash in {kind} call {n}")
         if kind == "patch":
             out = self.patch(n, fix_targets(prompt), fix_rejected(prompt))
             return out if isinstance(out, str) else json.dumps(out, ensure_ascii=False)
@@ -256,7 +257,7 @@ def run(proj: Path, fake, verify=None, crash_after=None,
     saves: list[dict] = []
     fired = {"done": False}
     verify_calls = {"n": 0}
-    real_chat, real_save, real_consensus = (pipeline._chat, pipeline.save_state,
+    real_chat, real_save, real_consensus = (chat._chat, state.save_state,
                                             llm_consensus.chat)
 
     def tracing(draft_dir, file, state):
@@ -266,7 +267,7 @@ def run(proj: Path, fake, verify=None, crash_after=None,
         saves.append(snap)
         if crash_after is not None and not fired["done"] and crash_after(snap):
             fired["done"] = True
-            raise pipeline.PipelineError("simulated crash after a state save")
+            raise errors.PipelineError("simulated crash after a state save")
 
     def verify_stub(project_dir, cfg, job, prompt, json_schema=None,
                     max_tokens=None, chapter=None, arbitration=None):
@@ -277,20 +278,20 @@ def run(proj: Path, fake, verify=None, crash_after=None,
         return json.dumps({"verdicts": list(rows or [])}, ensure_ascii=False)
 
     if fake is not None:
-        pipeline._chat = fake
-    pipeline.save_state = tracing
+        chat._chat = fake
+    state.save_state = tracing
     if stub_consensus:
         llm_consensus.chat = verify_stub
     buf = io.StringIO()
     outcome = exc = None
     try:
         with contextlib.redirect_stdout(buf):
-            outcome = pipeline.run_chapter(proj, CHAPTER, config.load_config(proj))
+            outcome = chapter.run_chapter(proj, CHAPTER, config.load_config(proj))
     except Exception as caught:
         exc = caught
     finally:
-        pipeline._chat = real_chat
-        pipeline.save_state = real_save
+        chat._chat = real_chat
+        state.save_state = real_save
         llm_consensus.chat = real_consensus
     return Result(outcome, buf.getvalue(), exc, saves)
 
@@ -411,9 +412,9 @@ def case_1_patch_success() -> None:
         check("1l success: PATCH is a translator call with PATCH_SCHEMA and the "
               "patch arbitration",
               patch["job"] == "translator"
-              and patch["json_schema"] is pipeline.PATCH_SCHEMA
+              and patch["json_schema"] is schemas.PATCH_SCHEMA
               and patch["arbitration"] == "patch", f"{patch['job']} {patch['arbitration']}")
-        wire = pipeline._cfg_value(config.load_config(proj), "translate_max_output_tokens")
+        wire = util._cfg_value(config.load_config(proj), "translate_max_output_tokens")
         check("1m success: PATCH max_tokens is the cap TRANSLATE sent for this "
               "single-part chapter",
               patch["max_tokens"] == fake.of("translate")[0]["max_tokens"] == wire,
@@ -588,7 +589,7 @@ def assert_escalation(label, reason, res, fake, events, rejected, latest,
     check(f"3 {label}: exactly one patch_escalated, reason {reason}",
           len(esc) == 1 and esc[0].get("reason") == reason
           and esc[0].get("attempt") == 1 and esc[0].get("chapter") == CHAPTER
-          and reason in pipeline.PATCH_ESCALATION_REASONS, f"{esc}")
+          and reason in patching.PATCH_ESCALATION_REASONS, f"{esc}")
     tail = tail_save(res.saves, 1)
     check(f"3 {label}: attempt +1 and the stage is TRANSLATE",
           tail.get("attempt") == 1 and tail.get("stage") == "TRANSLATE", f"{tail}")
@@ -775,7 +776,7 @@ def case_5_crash_during_patch() -> None:
         res = run(proj, first)
         state = state_file(proj)
         check("5a crash@PATCH: the crash propagates out of run_chapter",
-              isinstance(res.exc, pipeline.PipelineError), f"{res.exc!r}")
+              isinstance(res.exc, errors.PipelineError), f"{res.exc!r}")
         check("5b crash@PATCH: the saved state is PATCH with its job and the "
               "unpatched draft",
               state.get("stage") == "PATCH" and state.get("attempt") == 0
@@ -818,7 +819,7 @@ def case_5_crash_after_splice() -> None:
         patched[4] = "Patched1 line 5."
         patched[21] = "Patched1 line 22."
         check("5h crash@splice: the crash propagates out of run_chapter",
-              isinstance(res.exc, pipeline.PipelineError)
+              isinstance(res.exc, errors.PipelineError)
               and [c["kind"] for c in first.calls] == ["translate", "faith", "patch"],
               f"{res.exc!r}")
         check("5i crash@splice: the saved state is VALIDATE over the patched draft",
@@ -930,12 +931,12 @@ def case_6_consensus_patch() -> None:
               sorted(c["model"] for c in patches) == ["cand-a", "cand-b"]
               and patches[0]["prompt"] == patches[1]["prompt"]
               and patches[0]["max_tokens"] == patches[1]["max_tokens"]
-              and all(c["json_schema"] is pipeline.PATCH_SCHEMA for c in patches),
+              and all(c["json_schema"] is schemas.PATCH_SCHEMA for c in patches),
               f"{[c['model'] for c in patches]}")
         p = patch_arbs[0]["prompt"] if patch_arbs else ""
         check("6c consensus: one patch arbitration, on the consensus block",
               len(patch_arbs) == 1 and patch_arbs[0]["model"] == "arbiter"
-              and patch_arbs[0]["json_schema"] is pipeline.PATCH_SCHEMA,
+              and patch_arbs[0]["json_schema"] is schemas.PATCH_SCHEMA,
               f"{[(c['model']) for c in patch_arbs]}")
         check("6d consensus: the patch arbitration prompt is consensus_patch.md",
               p.startswith(first_line) and patches
@@ -1150,8 +1151,8 @@ def case_11_legacy_faithfulness() -> None:
               and "Project note: this project keeps its own reviewer prompt." in faith["prompt"],
               faith["prompt"][-300:])
         check("11b legacy: FAITH gets the pre-patching verdict schema",
-              faith["json_schema"] is pipeline.LEGACY_VERDICT_SCHEMA
-              and pipeline.LEGACY_VERDICT_SCHEMA == LEGACY_SCHEMA, "")
+              faith["json_schema"] is schemas.LEGACY_VERDICT_SCHEMA
+              and schemas.LEGACY_VERDICT_SCHEMA == LEGACY_SCHEMA, "")
         check("11c legacy: FAITH gets the pre-patching plain string arrays",
               json.dumps(source_lines(), ensure_ascii=False) in faith["prompt"]
               and json.dumps(draft(1), ensure_ascii=False) in faith["prompt"]
@@ -1189,7 +1190,7 @@ def case_11_legacy_faithfulness() -> None:
               "is a leftover, resolves to the shipped template, and patches",
               hashlib.sha256(shipped).hexdigest()
               == "91b104cf9ade72da6c83044c5cbe06d3f2cc20b39d7ebad828286eff2a5b8b14"
-              and fake.of("faith")[0]["json_schema"] is pipeline.VERDICT_SCHEMA
+              and fake.of("faith")[0]["json_schema"] is schemas.VERDICT_SCHEMA
               and fake.count("patch") == 1, f"{[c['kind'] for c in fake.calls]}")
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td))
@@ -1201,7 +1202,7 @@ def case_11_legacy_faithfulness() -> None:
         run(proj, fake)
         check("11h legacy: a template that only mentions \"issues\" in prose is still "
               "legacy",
-              fake.of("faith")[0]["json_schema"] is pipeline.LEGACY_VERDICT_SCHEMA
+              fake.of("faith")[0]["json_schema"] is schemas.LEGACY_VERDICT_SCHEMA
               and fake.count("patch") == 0, f"{[c['kind'] for c in fake.calls]}")
 
 
@@ -1218,16 +1219,16 @@ def case_12_selector_failures() -> None:
               f"{res.outcome} {res.exc!r} {[c['kind'] for c in fake.calls]}")
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td))
-        real = pipeline._select_patch_targets
+        real = patching._select_patch_targets
 
         def broken(*args, **kwargs):
             raise ValueError("selector bug")
-        pipeline._select_patch_targets = broken
+        patching._select_patch_targets = broken
         try:
             fake = Fake(faith=lambda n, p: fail(5, n=n) if n == 1 else PASS)
             res = run(proj, fake)
         finally:
-            pipeline._select_patch_targets = real
+            patching._select_patch_targets = real
         check("12b a selector that raises means no targets: the full retry runs",
               res.exc is None and res.outcome == "translated"
               and fake.count("patch") == 0 and fake.count("translate") == 2

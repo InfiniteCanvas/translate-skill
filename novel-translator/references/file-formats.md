@@ -8,7 +8,7 @@ hand-fix. Every read of a user-editable file is decoded BOM-tolerant
 and never registers as template drift. Closed list of what that covers:
 every project JSON file; all chapter reads (including `util replace`'s);
 `style.md`; the `styles/` presets (skill and project copies alike);
-`review-report.md`; every template read (the pipeline's `_load_template`
+`review-report.md`; every template read (`pipeline.templates._load_template`'s
 project-copy-or-skill-fallback, the profile job's `style_profile.md`,
 and both review tiers' templates); and both sides of migrate's template
 drift comparison.
@@ -246,7 +246,7 @@ A **prompt template** resolves in **two layers, lowest precedence first**:
 A project file **wins** — with one exception. If its bytes are byte-identical
 to a revision the skill has shipped for that name, it is an unmodified
 leftover from the era when `init` copied every template into the project, and
-the skill's current copy is used instead (`pipeline._load_template`). Hashing
+the skill's current copy is used instead (`pipeline.templates._load_template`). Hashing
 raw bytes is what makes the exception honest: a file you touched differs,
 however slightly, and then keeps winning. A missing project file falls through
 too, so a newly shipped template works in an old project.
@@ -1268,7 +1268,7 @@ translation output budget to 64k (translate_max_output_tokens
 8192->65536 and provider max_tokens 16384->65536, together)`) rewrites
 BOTH numbers together: `translate_max_output_tokens` 8192 -> 65536 and
 every `providers.<job>[].max_tokens` still at 16384 -> 65536. They move as a
-pair on purpose — `pipeline._escalated_cap` clamps the corrective retry for a
+pair on purpose — `pipeline.chunking._escalated_cap` clamps the corrective retry for a
 truncated chunk to the smallest translator `max_tokens`, so raising only the
 translate cap would make the retry smaller than the attempt it is retrying
 and guarantee the same truncation. Unlike v001-v008 this step REWRITES
@@ -3154,7 +3154,7 @@ chapter. Two kinds:
 The check runs before the guided-JSON fallback, so a `1214` whose message names
 `response_format` cannot drop `response_format` and re-POST the same request.
 
-`llm.errors.LLMFatal` inherits from `pipeline.PipelineError`, so a provider failure
+`llm.errors.LLMFatal` inherits from `lib.errors.PipelineError`, so a provider failure
 passes through every stage guard's `except PipelineError: raise` untouched
 instead of being absorbed into retry feedback or a `needs-review` chapter.
 Non-provider shape errors are unaffected: a missing template or an unfilled

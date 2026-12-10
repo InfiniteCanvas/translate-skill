@@ -1,6 +1,6 @@
 """Tests for the pipeline's lifecycle, stage and gate trace events.
 
-Drives run_chapter end to end with pipeline._chat stubbed (this suite's
+Drives run_chapter end to end with chat._chat stubbed (this suite's
 established convention) and asserts what the ORCHESTRATION timeline says:
 
 - exactly one chapter_start / chapter_end pair, both carrying the file,
@@ -36,7 +36,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline, project
+from lib import config, errors, project
+from lib.pipeline import chapter, chat
 from lib.logs import logger
 
 PASSED = 0
@@ -170,12 +171,12 @@ def case_1_lifecycle() -> None:
         make_project(root)
         FAILS.clear()
         reset()
-        pipeline._chat = fake_chat
+        chat._chat = fake_chat
         try:
-            outcome = pipeline.run_chapter(root, "CHAPTER_0001.md",
+            outcome = chapter.run_chapter(root, "CHAPTER_0001.md",
                                            config.load_config(root))
         finally:
-            pipeline._chat = _REAL_CHAT
+            chat._chat = _REAL_CHAT
         check("1a lifecycle: the chapter translated", outcome == "translated",
               outcome)
         starts = named(root, "chapter_start")
@@ -197,7 +198,7 @@ def case_1_lifecycle() -> None:
               and isinstance(end.get("calls"), int)
               and isinstance(end.get("tokens"), dict)
               and isinstance(end.get("elapsed_s"), (int, float)), f"{end}")
-        clean_run = [s for s in pipeline.STAGES if s != "PATCH"]
+        clean_run = [s for s in chapter.STAGES if s != "PATCH"]
         check("1g lifecycle: chapter_end records every stage it ran",
               end.get("stages_run") == clean_run, f"{end}")
 
@@ -236,14 +237,14 @@ def case_2_gates() -> None:
         FAILS["always"] = "CHANGES"
         FAILS["reasons"] = ["r1", "r2", "r3", "r4"]
         reset()
-        pipeline._chat = fake_chat
+        chat._chat = fake_chat
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                outcome = pipeline.run_chapter(root, "CHAPTER_0001.md",
+                outcome = chapter.run_chapter(root, "CHAPTER_0001.md",
                                                config.load_config(root),
                                                force=True)
         finally:
-            pipeline._chat = _REAL_CHAT
+            chat._chat = _REAL_CHAT
         gates = [e for e in named(root, "gate") if e["stage"] == "FAITH"]
         fails = [g for g in gates if g["verdict"] == "fail"]
         check("2a gate: every failing attempt recorded verdict=fail",
@@ -278,15 +279,15 @@ def case_3_skip() -> None:
         make_project(root)
         FAILS.clear()
         reset()
-        pipeline._chat = fake_chat
+        chat._chat = fake_chat
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                first = pipeline.run_chapter(root, "CHAPTER_0001.md",
+                first = chapter.run_chapter(root, "CHAPTER_0001.md",
                                              config.load_config(root))
-                second = pipeline.run_chapter(root, "CHAPTER_0001.md",
+                second = chapter.run_chapter(root, "CHAPTER_0001.md",
                                               config.load_config(root))
         finally:
-            pipeline._chat = _REAL_CHAT
+            chat._chat = _REAL_CHAT
         check("3a skip: the first run translated", first == "translated", first)
         check("3b skip: the second run returned skipped", second == "skipped",
               second)
@@ -314,20 +315,20 @@ def case_4_crash() -> None:
 
         def boom(project_dir, cfg, job, prompt, json_schema=None,
                  max_tokens=None, chapter=None, arbitration=None):
-            raise pipeline.PipelineError("boom")
+            raise errors.PipelineError("boom")
 
-        pipeline._chat = boom
+        chat._chat = boom
         raised = None
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                pipeline.run_chapter(root, "CHAPTER_0001.md",
+                chapter.run_chapter(root, "CHAPTER_0001.md",
                                      config.load_config(root))
-        except pipeline.PipelineError as exc:
+        except errors.PipelineError as exc:
             raised = exc
         finally:
-            pipeline._chat = _REAL_CHAT
+            chat._chat = _REAL_CHAT
         check("4a crash: the original exception propagates unchanged",
-              isinstance(raised, pipeline.PipelineError)
+              isinstance(raised, errors.PipelineError)
               and str(raised) == "boom", repr(raised))
         ends = named(root, "chapter_end")
         check("4b crash: chapter_end recorded outcome=crashed",
@@ -355,13 +356,13 @@ def case_5_resume() -> None:
         make_project(root)
         FAILS.clear()
         reset()
-        pipeline._chat = fake_chat
+        chat._chat = fake_chat
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                pipeline.run_chapter(root, "CHAPTER_0001.md",
+                chapter.run_chapter(root, "CHAPTER_0001.md",
                                      config.load_config(root))
         finally:
-            pipeline._chat = _REAL_CHAT
+            chat._chat = _REAL_CHAT
         translated = (root / "translated" / "CHAPTER_0001.md").read_text(
             encoding="utf-8")
         lines = [ln for ln in translated.split("\n") if ln.strip()]
@@ -374,13 +375,13 @@ def case_5_resume() -> None:
         project.set_status(manifest, "CHAPTER_0001.md", "needs-review")
         project.save_manifest(root, manifest)
         logger._run_path = None
-        pipeline._chat = fake_chat
+        chat._chat = fake_chat
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                pipeline.run_chapter(root, "CHAPTER_0001.md",
+                chapter.run_chapter(root, "CHAPTER_0001.md",
                                      config.load_config(root))
         finally:
-            pipeline._chat = _REAL_CHAT
+            chat._chat = _REAL_CHAT
         starts = named(root, "chapter_start")
         check("5a resume: the second chapter_start reports the resume stage",
               len(starts) == 2 and starts[1].get("resume_stage") == "VALIDATE",
@@ -402,7 +403,7 @@ def case_5_resume() -> None:
               began.count("ASSEMBLE") == 2, f"{began}")
 
 
-_REAL_CHAT = pipeline._chat
+_REAL_CHAT = chat._chat
 
 
 def main() -> int:

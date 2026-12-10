@@ -1,4 +1,4 @@
-"""Tests for gate-rejection retry feedback: pipeline._feedback_section and
+"""Tests for gate-rejection retry feedback: templates._feedback_section and
 the state["rejected"] snapshot consumed by run_chapter's TRANSLATE prompt.
 
 When a gate (FAITH) rejects an attempt that produced a full translation,
@@ -43,11 +43,11 @@ an accurate chapters.json manifest, a config.json with a one-block
 empty glossary.json, and the draft/ + translated/ dirs run_chapter
 persists state and output into), and all model calls go through a
 monkeypatched
-pipeline._chat whose responses are sniffed from the prompt content
+chat._chat whose responses are sniffed from the prompt content
 exactly like tests/mock_server.py: "verdict" -> FAITH reviewer,
 '"terms"' -> glossary expansion, '"notes"'/'"note"' -> note generation,
-anything else -> the TRANSLATE call. pipeline.py imports the whole lib
-package (requests, ebooklib, pillow, pyyaml).
+anything else -> the TRANSLATE call. the pipeline package imports the whole
+lib package (requests, ebooklib, pillow, pyyaml).
 
 Self-contained PASS/FAIL script (no pytest). Run from anywhere:
 
@@ -70,7 +70,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline, project
+from lib import config, project
+from lib.pipeline import chapter, chat, templates
 
 PASSED = 0
 FAILED: list[str] = []
@@ -114,7 +115,7 @@ def sniff(prompt: str) -> str:
 
 
 def make_fake_chat(calls: list[dict], verdicts: list[tuple[str, list[str]]]):
-    """pipeline._chat replacement: records {"job", "prompt"} per call and
+    """chat._chat replacement: records {"job", "prompt"} per call and
     answers from the scripted verdict queue / canned role responses."""
 
     def fake(project_dir, cfg, job, prompt, json_schema=None, max_tokens=None,
@@ -183,11 +184,11 @@ def case_1_unit_empty() -> None:
     """No feedback -> the section is empty regardless of a rejected
     translation: attempt 1's TRANSLATE prompt must stay clean."""
     check("1a unit: no feedback, no rejected -> ''",
-          pipeline._feedback_section([], None) == "",
-          f"got {pipeline._feedback_section([], None)!r}")
+          templates._feedback_section([], None) == "",
+          f"got {templates._feedback_section([], None)!r}")
     check("1b unit: no feedback, rejected present -> still ''",
-          pipeline._feedback_section([], ["x"]) == "",
-          f"got {pipeline._feedback_section([], ['x'])!r}")
+          templates._feedback_section([], ["x"]) == "",
+          f"got {templates._feedback_section([], ['x'])!r}")
 
 
 def case_2_unit_bullets_only() -> None:
@@ -198,12 +199,12 @@ def case_2_unit_bullets_only() -> None:
         "Address every issue below and translate the entire chapter "
         "again from scratch:\n- Line 2: wrong term"
     )
-    got = pipeline._feedback_section(["Line 2: wrong term"], None)
+    got = templates._feedback_section(["Line 2: wrong term"], None)
     check("2a unit: rejected None -> exact bullets-only string",
           got == expected, f"got {got!r}")
     check("2b unit: bullets-only has no rejected marker",
           "[Rejected Previous Attempt]" not in got, f"got {got!r}")
-    got2 = pipeline._feedback_section(["Line 2: wrong term"], [])
+    got2 = templates._feedback_section(["Line 2: wrong term"], [])
     check("2c unit: rejected [] -> same bullets-only string",
           got2 == expected, f"got {got2!r}")
 
@@ -212,7 +213,7 @@ def case_3_unit_rejected_branch() -> None:
     """With a rejected translation the section carries the bullet, the
     [Rejected Previous Attempt] marker, and the rejected lines as numbered
     JSON with 1-based i and unescaped CJK (ensure_ascii=False)."""
-    got = pipeline._feedback_section(
+    got = templates._feedback_section(
         ["Line 2: wrong term"], ["旧译一", "旧译二"])
     check("3a unit: feedback bullet present", "- Line 2: wrong term" in got,
           f"got {got!r}")
@@ -227,16 +228,16 @@ def case_4_unit_chunk_slicing() -> None:
     """[lo, hi) slices the rejected lines but keeps global 1-based i: a
     chunked retry sees exactly its own slice; an empty slice still renders
     the marker with an empty array."""
-    got = pipeline._feedback_section(
+    got = templates._feedback_section(
         ["fb"], ["a", "b", "c", "d"], lo=2, hi=4)
     check("4a unit: lo=2 hi=4 -> lines c/d keep global i 3/4",
           '[{"i": 3, "t": "c"}, {"i": 4, "t": "d"}]' in got, f"got {got!r}")
-    got_all = pipeline._feedback_section(["fb"], ["a", "b", "c", "d"])
+    got_all = templates._feedback_section(["fb"], ["a", "b", "c", "d"])
     check("4b unit: lo=0 hi=None -> all four lines, i 1..4",
           '[{"i": 1, "t": "a"}, {"i": 2, "t": "b"}, '
           '{"i": 3, "t": "c"}, {"i": 4, "t": "d"}]' in got_all,
           f"got {got_all!r}")
-    got_empty = pipeline._feedback_section(["fb"], ["a", "b", "c", "d"], lo=4)
+    got_empty = templates._feedback_section(["fb"], ["a", "b", "c", "d"], lo=4)
     check("4c unit: empty slice still renders the marker with []",
           "[Rejected Previous Attempt]" in got_empty and got_empty.endswith("[]"),
           f"got {got_empty!r}")
@@ -254,14 +255,14 @@ def case_5_retry_then_success() -> None:
         proj = make_project(Path(td), "proj")
         calls: list[dict] = []
         verdicts = [("FAILURE", ["Line 2: wrong term"]), ("SUCCESS", [])]
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls, verdicts)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls, verdicts)
         try:
             outcome, _out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md",
+                chapter.run_chapter, proj, "CHAPTER_0001.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         check("5a retry: run_chapter returns 'translated'",
               exc is None and outcome == "translated", f"exc={exc!r}")
         kinds = ["characters" if c["job"] == "characters" else sniff(c["prompt"])
@@ -314,14 +315,14 @@ def case_6_give_up() -> None:
         proj = make_project(Path(td), "proj", {"max_attempts": 2})
         calls: list[dict] = []
         verdicts = [("FAILURE", ["reason one"]), ("FAILURE", ["reason two"])]
-        orig = pipeline._chat
-        pipeline._chat = make_fake_chat(calls, verdicts)
+        orig = chat._chat
+        chat._chat = make_fake_chat(calls, verdicts)
         try:
             outcome, _out, exc = capture(
-                pipeline.run_chapter, proj, "CHAPTER_0001.md",
+                chapter.run_chapter, proj, "CHAPTER_0001.md",
                 config.load_config(proj))
         finally:
-            pipeline._chat = orig
+            chat._chat = orig
         check("6a give-up: run_chapter returns 'needs-review'",
               exc is None and outcome == "needs-review", f"exc={exc!r}")
         state_path = proj / "draft" / "CHAPTER_0001.state.json"

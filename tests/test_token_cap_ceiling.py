@@ -23,7 +23,7 @@ What is pinned here:
   * a translator block that OMITS max_tokens still contributes
     DEFAULT_MAX_TOKENS to the packing minimum -- an omission means "unset",
     never "unlimited";
-  * a translator block below pipeline.MIN_TRANSLATOR_MAX_TOKENS cannot be
+  * a translator block below chunking.MIN_TRANSLATOR_MAX_TOKENS cannot be
     packed into and says so;
   * `max_tokens_limit` (v013) -- a block's provider HARD ceiling -- bounds every
     call including the synthesis, survives the enforce_ceiling opt-out, is a
@@ -62,7 +62,8 @@ from types import SimpleNamespace
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, pipeline
+from lib import config
+from lib.pipeline import chunking
 from lib.llm import consensus as llm_consensus, core as llm_core, openai_backend
 from lib.logs import logger
 
@@ -293,12 +294,12 @@ def case_g_low_cap_and_reasoning_guards() -> None:
     def run(blocks: list, wire_cap: int) -> str:
         buf = io.StringIO()
         with _c.redirect_stdout(buf):
-            pipeline._check_translator_caps(blocks, wire_cap)
+            chunking._check_translator_caps(blocks, wire_cap)
         return buf.getvalue()
 
     out = run([block(100, "tiny")], 256000)
     check("g1 guard: a block below MIN_TRANSLATOR_MAX_TOKENS warns",
-          "[warn]" in out and str(pipeline.MIN_TRANSLATOR_MAX_TOKENS) in out,
+          "[warn]" in out and str(chunking.MIN_TRANSLATOR_MAX_TOKENS) in out,
           f"out={out!r}")
 
     out = run([block(256000, "reasoner",
@@ -321,13 +322,13 @@ def case_h_pack_cap_vs_wire_cap() -> None:
     arguments. Passing pack_cap for both is what let a chapter be sized for a
     budget the tightest block cannot return."""
     lines = ["中" * 20] * 10
-    plan = pipeline._pack_chunks(lines, 200000, 200000, 200000)
+    plan = chunking._pack_chunks(lines, 200000, 200000, 200000)
     check("h1 pack: room comes from pack_cap, not wire_cap",
           [(lo, hi) for lo, hi, _c in plan] == [(0, 10)],
           f"plan={plan}")
     check("h2 pack: the sent cap comes from wire_cap",
           all(cap == 200000 for _lo, _hi, cap in plan), f"plan={plan}")
-    plan_small = pipeline._pack_chunks(lines, 500, 750, 200000)
+    plan_small = chunking._pack_chunks(lines, 500, 750, 200000)
     check("h3 pack: a small pack_cap splits even with a large wire_cap",
           len(plan_small) > 1
           and all(cap == 200000 for _lo, _hi, cap in plan_small),
@@ -480,8 +481,8 @@ def case_k_limit_reaches_packing() -> None:
           pmax == 131072, f"provider_max={pmax}")
 
     lines = ["中" * 200] * 600
-    big = pipeline._pack_chunks(lines, 256000, 256000, 256000)
-    limited = pipeline._pack_chunks(lines, pmax, 256000, 256000)
+    big = chunking._pack_chunks(lines, 256000, 256000, 256000)
+    limited = chunking._pack_chunks(lines, pmax, 256000, 256000)
     check("k3 a limited pack_cap splits a chapter an unlimited one does not",
           len(big) == 1 and len(limited) > 1,
           f"big={len(big)} limited={len(limited)}")
@@ -492,7 +493,7 @@ def case_k_limit_reaches_packing() -> None:
     def warn(bs: list, wire: int) -> str:
         buf = io.StringIO()
         with _c.redirect_stdout(buf):
-            pipeline._check_translator_caps(bs, wire)
+            chunking._check_translator_caps(bs, wire)
         return buf.getvalue()
 
     out = warn([block(256000, "m1", limit=4096)], 256000)

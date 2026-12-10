@@ -17,7 +17,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import pipeline
+from lib.pipeline import chapter, schemas
 from lib.glossary import store as glossary, verify
 
 PASSED = 0
@@ -128,7 +128,7 @@ def case_merging() -> None:
 def case_the_backfill_applier() -> None:
     """The backfill only fills the entries that lack a context."""
     g = {"terms": [dict(ENTRY), dict(ENTRY, source="库房", context="the storehouse")]}
-    written, skipped = pipeline.apply_contexts(g, [
+    written, skipped = chapter.apply_contexts(g, [
         {"source": "厢房", "context": "the room behind the hall"},
         {"source": "库房", "context": "a new context"},
         {"source": "not a term", "context": "x"},
@@ -144,7 +144,7 @@ def case_the_backfill_applier() -> None:
 def case_the_pending_terms() -> None:
     """The backfill knows which entries it is looking for."""
     g = {"terms": [dict(ENTRY), dict(ENTRY, source="库房", context="the storehouse")]}
-    pending = pipeline.pending_context_terms(g)
+    pending = chapter.pending_context_terms(g)
     check("only the entries without a context are pending",
           [e["source"] for e in pending] == ["厢房"], repr(pending))
 
@@ -164,7 +164,7 @@ def case_the_verifier_sees_it() -> None:
 
 def case_the_model_may_propose_it() -> None:
     """The proposal schema accepts a context, and does not require it."""
-    props = pipeline.TERMS_SCHEMA["properties"]["terms"]["items"]
+    props = schemas.TERMS_SCHEMA["properties"]["terms"]["items"]
     check("the schema knows the context", "context" in props["properties"], repr(props))
     check("the schema does not require it",
           "context" not in props["required"], repr(props))
