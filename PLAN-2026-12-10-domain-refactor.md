@@ -52,8 +52,10 @@
    `# type: ignore`, `# noqa` — see §8 deviation). Each phase strips prose
    `#` comments from the modules it moves, relocating load-bearing rationale to
    docstrings or doc mirrors. Pre-existing prose-comment debt in untouched flat
-   files (e.g. config.py:60-80) is recorded as baseline, not introduced by this
-   refactor, and is out of scope unless the phase touches that file.
+   files (e.g. config.py:60-80, replace.py:150-153) is recorded as baseline, not
+   introduced by this refactor. Import-only rewrites of flat remainders (replace.py,
+   characters.py in D3) do NOT trigger comment cleanup; cleanup applies to modules
+   a phase MOVES or CREATES.
 
 ---
 
@@ -100,10 +102,14 @@ audit of untouched files.
   replace.py, vcs.py keep their paths.
 - **`__file__` anchors:** any moved module computing a path from
   `Path(__file__).resolve().parent...` MUST re-base the parent count to its new
-  depth (or compute from a stable skill-root anchor). Known anchors:
-  `pipeline._SKILL_TEMPLATES` (pipeline.py:611, parent×3) and
-  `logdashboard.DASHBOARD_DIR` (logdashboard.py:61, parent×3). Tests asserting
-  these (test_template_assets, test_log_dashboard:1465-1479) re-base in lockstep.
+  depth (or compute from a stable skill-root anchor). Known anchors (ALL must re-base):
+  `pipeline._SKILL_TEMPLATES` (pipeline.py:611, parent×3 -> templates.py depth),
+  `logdashboard.DASHBOARD_DIR` (logdashboard.py:61, parent×3 -> dashboard depth),
+  `autobuild._SCRIPT_PATH` (autobuild.py:30, parent×2 -> ebook/autobuild.py parent×3;
+  **gate-INVISIBLE** — test_autobuild does not exercise the spawn, so verify the
+  resolved path points at scripts/translate.py manually), and
+  `styles.STYLES_DIR` (styles.py:7, parent×3 -> story/styles.py parent×4;
+  gate-visible via test_styles_assets). Tests asserting these re-base in lockstep.
 - **Doc mirrors:** each phase updates the mirrors naming the modules it moves:
   references/file-formats.md, SKILL.md, README.md, references/maintenance.md,
   references/ingestion.md, **AGENTS.md** (clock-race paragraph names
@@ -160,7 +166,7 @@ scripts/
 | chapter.py | `run_chapter` (1995), `_run_chapter` (2032), `run_range` (3016), `_chapter_subject` (3008), `STAGES` (66), `_STAGE_IDX` (279), `_REFUSAL_FLOOR` (468), `_check_refusal_rate` (471) |
 | context.py (D5) | `ChapterRun` — closures become methods; carries all cross-stage locals (§5 D5) |
 | stages.py (D5) | per-stage body functions (§5 D5) |
-| __init__.py | facade re-export (convenience only, never a call site): run_chapter, run_range, parse_range, STAGES, STATE_VERSION, PipelineError (from lib.errors), fill, _lang_name, and the schemas/constants external callers use |
+| __init__.py | facade re-export (convenience only, never a call site): run_chapter, run_range, parse_range, STAGES, STATE_VERSION, fill, _lang_name, and the schemas/constants external callers use; `PipelineError` alias (pipeline.py:301, = lib.errors.PipelineError) re-exported here |
 
 D4 moves everything except context.py/stages.py (created in D5); until D5,
 chapter.py holds `_run_chapter` whole plus the growth functions and
@@ -401,13 +407,18 @@ load-bearing rationale to docstrings or doc mirrors (never re-add as comments).
   _log_jsonl (list return) domain-local unless a return-type-preserving unification
   is verified. **No suite pins these readers** (test_bom_tolerance covers none —
   F6); if unified, add a targeted tolerance/return-type test; else keep separate.
-- **`_esc` is NOT shared (F1):** dashboard collect/render keep `_esc` quote=True;
-  report keeps `_esc` quote=False. Do not merge.
+- **`_esc` is NOT shared across domains (F1):** ONE `_esc` (quote=True) lives in
+  dashboard/collect.py; render.py calls `collect._esc` via the module object (no
+  second copy — the goal consolidates exact duplicates). report.py keeps its OWN
+  `_esc` (quote=False). Do not merge the quote=True and quote=False variants.
 - Create lib/logs/dashboard/__init__.py (write facade), collect.py, render.py per
   §3.4 INCLUDING all constants. **Re-base `DASHBOARD_DIR`'s `__file__` parent
   count** to the new depth (dashboard/collect.py or __init__.py is deeper than
   lib/logdashboard.py); compute the skill-root anchor correctly and update
   test_log_dashboard:1465-1479 (__file__/assets/source-text assertions) in lockstep.
+  **Case 28c must scan ALL dashboard module sources (collect.py + render.py +
+  __init__.py) for the inlined CSS/JS literals, not one file** — the split must not
+  weaken the regression guard (render.py's _asset is the likeliest re-inlining site).
 - lib/text.py: create ONLY if a verified-identical helper pair exists.
   `_oneline` is NOT identical (F5) — client._oneline stays in llm/core.py (D2),
   characters._oneline stays flat. So text.py is NOT created in D1 unless another
@@ -623,7 +634,13 @@ patch(run)/glossary_expand(run)/character_update(run)/tn_generate(run)/
 tn_dedup(run)/assemble(run)`. The post-FAITH `if faith_rejected:` block, the
 PATCH-disabled guard, the post-PATCH applied/escalation logic, the guards, the
 continues, and the failure tail STAY in chapter.py (control flow, not stage body).
-Stage functions mutate run attributes; chapter.py reads them for the post-blocks.
+Stage functions WRITE the cross-stage locals to run attributes (`run.failed_stage`,
+`run.lines`, `run.balance_signals`, `run.pending_cleanup`, `run.investigation`,
+`run.faith_rejected`, `run.faith_errored`, `run.faith_verdict`, `run.feedback_mark`,
+`run.g`, `run.patched`/`run.escalation`/`run.escalation_detail`); chapter.py's guards
+and post-blocks READ them from the run attributes (e.g. `if run.failed_stage is None`),
+NOT from stale loop-head locals. A guard reading a stale local would let a failed
+stage fall through into the next stage (delta finding D3).
 
 **ChapterRun (context.py):** constructor args project_dir, file, cfg, force,
 paths, manifest, entry, tag, verify_on_faith. `prepare()` computes setup
@@ -796,7 +813,7 @@ deviation. Commit checkout after each green round.
 | 13 | main() exact catch order pinned (LLMFatal/LLMExhausted before PipelineError; both subclass it) | client.py:44/66; translate.py:2724-2760 (F3) |
 | 14 | CliError/_fail move to commands/support.py; support derives SKILL_ROOT independently -> no commands↔translate cycle | translate.py cmd deps (F8) |
 | 15 | _MODEL_CACHE moves to llm/probe.py beside resolve_model (its only user) | client.py:93/418/419/445 (F11) |
-| 16 | __file__ anchors re-based: pipeline._SKILL_TEMPLATES (611), logdashboard.DASHBOARD_DIR (61); test assertions re-base | parent×3 depth changes (F12) |
+| 16 | FOUR __file__ anchors re-based: pipeline._SKILL_TEMPLATES (611), logdashboard.DASHBOARD_DIR (61), autobuild._SCRIPT_PATH (30, gate-invisible), styles.STYLES_DIR (7); test assertions re-base | delta re-audit found two un-listed anchors (F12 extended) |
 | 17 | _gate_corpus/_GATE_CORPUS mapped to pipeline.templates; seam row added | pipeline.py:671/674; test_glossary_count (F9) |
 | 18 | Comment ban scoped to refactor-touched code; moved modules cleaned; baseline debt in untouched flat files (config.py:60-80) recorded, out of scope | convention+goal-testability lenses (F13) |
 | 19 | `# noqa` permitted as functional tool-parsed construct (deviation from AGENTS.md literal list, consistent with its rationale; baseline calibrate_speech.py:34 uses it) | goal-testability (F20) |

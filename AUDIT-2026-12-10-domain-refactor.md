@@ -35,7 +35,7 @@ verified against source by the orchestrator.
 | F3 | high | feasibility | main() catch order: LLMFatal/LLMExhausted subclass PipelineError (client.py:44/66); plan's PipelineError-first order collapses exit 3/4 into 2 | CONFIRMED (orchestrator read translate.py:2718-2762). D6 pins exact source order: CliError->2, LLMFatal->3, LLMExhausted->4 (retry_after_s hint), PipelineError->2, ValueError->2, LLMError->3, KeyboardInterrupt->130, OSError->2. |
 | F4 | high | seam, feasibility, goal-ach | D4 rewrite omits production callers of pipeline internals: story.py:173 & tn_recheck.py:66 call swapped `_chat`; profile/review/review_notes/verify name-import `_lang_name, fill`; consensus.py:111/358 `_load_template/fill`; tn_recheck NOTES_SCHEMA/_cfg_value/background_section; story.py:190-195 | CONFIRMED (orchestrator grepped scripts+tests). §3.2 made exhaustive (functions + constants + schemas + globals); D4 rewrites EVERY `pipeline.X` access and `from lib.pipeline import` to the defining submodule; facade is re-export-only, never a call site. |
 | F5 | med | goal-ach, feasibility | `_oneline` not identical: client.py:179 str()+200 cap vs characters.py:50 non-string->"" no cap | CONFIRMED (orchestrator read both). Stays domain-local; lib/text.py created only for a verified-identical pair (none confirmed); removed from required domain map and success condition 7. |
-| F6 | med | goal-ach, feasibility, seam | JSONL readers differ (logdashboard._rows errors="replace" + Iterator; logreport._read_jsonl/translate._log_jsonl strict + list); test_bom_tolerance covers NONE of them | CONFIRMED. read_jsonl unification conditional on verified-identical tolerance AND return type; false test-pin claim removed; D6 _log_jsonl replacement conditional; add a targeted tolerance test if unified. |
+| F6 | med | goal-ach, feasibility, seam | JSONL readers differ (logdashboard._rows errors="replace" + Iterator; logreport._read_jsonl strict + Iterator; translate._log_jsonl strict + list); test_bom_tolerance covers NONE of them | CONFIRMED. read_jsonl unification conditional on verified-identical tolerance AND return type; false test-pin claim removed; D6 _log_jsonl replacement conditional; add a targeted tolerance test if unified. |
 | F7 | med | goal-ach, seam | D3 omits flat/moved modules' own imports: replace.py:18 `from lib import balance`, glossary.py:37 balance, characters.py:32 glossary + :193 glossary.contextual; lib/__init__.py empty | CONFIRMED (orchestrator grep). D3 caller list adds replace.py/characters.py/glossary.py; D3 facade re-export lists specified. |
 | F8 | med | feasibility | D6 commands<->translate cycle: cmd_* use CliError/_fail/SCRIPT_DIR/SKILL_ROOT kept in entry; SKILL_ROOT derived from SCRIPT_DIR | CONFIRMED. D6 relocates CliError/_fail to commands/support.py; support.py derives SKILL_ROOT/SCRIPT_DIR independently from its own __file__; translate imports commands, commands import support (no cycle). |
 | F9 | med | feasibility, seam | `_gate_corpus` (pipeline.py:674) + `_GATE_CORPUS` (:671) omitted from §3.2; test_glossary_count swaps/clears them | CONFIRMED. Added to §3.2 (templates.py) and §4 seam row. |
@@ -113,3 +113,32 @@ before P2 bootstrap. No second full static round.
   bg_84c78507 goal-testability, bg_4f17d2bb feasibility, bg_a3424726 seam).
 - M4 dispatch admission succeeded (key valid); execution failed quota 2056
   (bg_4240f8cd).
+
+## P1 delta re-audit (M4, task bg_7980f15c)
+
+M4 quota restored; delta ran on minimax/MiniMax-M4 (effort on). CONFIRMED the major
+amendments correct against source: D5 guards/init/restarts match pipeline.py:2291-3008
+exactly; main() catch order byte-exact; §4 maps all 47 moving-module swap targets to
+defining submodules (no facade/wrong-module rows); §3.2 maps every top-level name but
+the PipelineError alias; no collect<->render cycle; frozen migrations safe (v019.py:19
+is docstring prose). 8 residual findings, all dispositioned and amended:
+
+| # | Sev | Finding | Disposition |
+|---|---|---|---|
+| D1 | high | autobuild._SCRIPT_PATH (autobuild.py:30) third __file__ anchor, gate-INVISIBLE (test_autobuild skips spawn) | CONFIRMED. Added to §2 anchors + §8.16 + D3 re-base; manual path verification required. |
+| D2 | med | styles.STYLES_DIR (styles.py:7) fourth __file__ anchor, gate-visible | CONFIRMED. Added to anchors + D3 re-base. |
+| D3 | med | D5 method omits guard read-back (stage bodies write failed_stage; guards must read run attr, not stale local) | CONFIRMED. D5 method now specifies run-attribute write/read explicitly. |
+| D4 | med | test_log_dashboard case 28c scans one source; collect/render split weakens the guard | CONFIRMED. D1 requires scanning ALL dashboard sources. |
+| D5 | low | §3.2 PipelineError alias (301) no explicit row | CONFIRMED. Added to __init__ row. |
+| D6 | low | ledger F6 said logreport._read_jsonl strict+list (actually Iterator) | CONFIRMED. Ledger corrected. |
+| D7 | low | D1 prose implies two _esc copies in collect/render | CONFIRMED. One quote=True _esc in collect.py; render calls collect._esc. |
+| D8 | low | clause 7 ambiguity for import-only edits of flat remainders | CONFIRMED. Import-only rewrites don't trigger cleanup. |
+
+Refuted / verified clean: v019.py:19, verify.py:744, test_cleanup_flow.py:3 are
+docstring prose not code; no outer-loop continue/break/return inside stage bodies
+(2447 break is an inner chunk loop); no nonlocal; state never rebound in loop;
+ChapterRun's 9 constructor args match _run_chapter's signature; project.os/time,
+R.project.atomic_write_text, migrations.chain swaps live on non-moving modules.
+
+Delta outcome: amendments applied to plan + ledger (this commit). No second full
+static round. Proceed to P2 bootstrap + D1.
