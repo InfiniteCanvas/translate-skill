@@ -35,7 +35,7 @@ What is pinned here:
     sentinel (anthropic 2.x would otherwise send an EMPTY "Authorization:
     Bearer" header).
 
-Hermetic: client._anthropic_client is swapped for a stub whose create()
+Hermetic: anthropic_backend._anthropic_client is swapped for a stub whose create()
 records the call kwargs (they ARE the wire body here -- the anthropic path
 has no declared/extra merge) and answers from a scripted queue. No network,
 restore in finally.
@@ -57,7 +57,8 @@ import anthropic
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client
+from lib import config
+from lib.llm import anthropic_backend, core as llm_core, errors as llm_errors, openai_backend, probe as llm_probe, retry as llm_retry
 
 PASSED = 0
 FAILED: list[str] = []
@@ -91,7 +92,7 @@ def message(text: str = "  hi  ", stop_reason: str = "end_turn",
 
 
 class StubAnthropic:
-    """client._anthropic_client stand-in: messages.create(**kwargs) records
+    """anthropic_backend._anthropic_client stand-in: messages.create(**kwargs) records
     the call kwargs and answers from a scripted queue -- a SimpleNamespace
     payload returns as the 200 response, a (status, text) tuple raises a real
     APIStatusError, an Exception instance is raised verbatim. models.list
@@ -132,15 +133,15 @@ class StubAnthropic:
 
 @contextmanager
 def install_anthropic(script: list | None = None):
-    """Swap client._anthropic_client for a StubAnthropic; yields (stub, orig)."""
+    """Swap anthropic_backend._anthropic_client for a StubAnthropic; yields (stub, orig)."""
     log = StubAnthropic()
     log.script = list(script or [])
-    orig = client._anthropic_client
-    client._anthropic_client = lambda cfg: log.record_cfg(cfg)
+    orig = anthropic_backend._anthropic_client
+    anthropic_backend._anthropic_client = lambda cfg: log.record_cfg(cfg)
     try:
         yield log, orig
     finally:
-        client._anthropic_client = orig
+        anthropic_backend._anthropic_client = orig
 
 
 class StubOpenAICapture:
@@ -169,18 +170,18 @@ class StubOpenAICapture:
 
 @contextmanager
 def install_openai_capture():
-    """Swap client._openai_client for a canned-ok stub (dispatch cases)."""
+    """Swap openai_backend._openai_client for a canned-ok stub (dispatch cases)."""
     log = StubOpenAICapture()
-    orig = client._openai_client
-    client._openai_client = lambda cfg: log
+    orig = openai_backend._openai_client
+    openai_backend._openai_client = lambda cfg: log
     try:
         yield log, orig
     finally:
-        client._openai_client = orig
+        openai_backend._openai_client = orig
 
 
 class _SleepLog:
-    """client.time stand-in: real monotonic, recorded skipped sleeps."""
+    """anthropic_backend.time stand-in: real monotonic, recorded skipped sleeps."""
 
     def __init__(self):
         self.calls: list[float] = []
@@ -195,12 +196,12 @@ class _SleepLog:
 
 @contextmanager
 def no_backoff():
-    orig = client._DEFAULT_RETRY
-    client._DEFAULT_RETRY = {**orig, "backoff_seconds": [0, 0, 0], "jitter": 0}
+    orig = llm_retry._DEFAULT_RETRY
+    llm_retry._DEFAULT_RETRY = {**orig, "backoff_seconds": [0, 0, 0], "jitter": 0}
     try:
         yield
     finally:
-        client._DEFAULT_RETRY = orig
+        llm_retry._DEFAULT_RETRY = orig
 
 
 BASE = "http://x.test"
@@ -221,8 +222,8 @@ def case_a_dispatch() -> None:
         with install_openai_capture() as (log_o, orig_o):
             exc = None
             try:
-                client.chat({**block(), "protocol": "grpc"}, "hi")
-            except client.LLMError as caught:
+                llm_core.chat({**block(), "protocol": "grpc"}, "hi")
+            except llm_errors.LLMError as caught:
                 exc = caught
             check("a1 unknown protocol: LLMError naming the block and the value",
                   exc is not None and "grpc" in str(exc) and BASE in str(exc)
@@ -231,22 +232,22 @@ def case_a_dispatch() -> None:
                   log.n == 0 and log_o.bodies == [], f"n={log.n}")
             exc = None
             try:
-                client.chat({**block(), "protocol": None}, "hi")
-            except client.LLMError as caught:
+                llm_core.chat({**block(), "protocol": None}, "hi")
+            except llm_errors.LLMError as caught:
                 exc = caught
             check("a3 null protocol: refused too (present means valid)",
                   exc is not None and '"openai" or "anthropic"' in str(exc),
                   f"exc={exc!r}")
             openai_block = block()
             del openai_block["protocol"]
-            out = client.chat(openai_block, "hi")
+            out = llm_core.chat(openai_block, "hi")
             check("a4 absent protocol: the openai backend served the call",
                   out == "hi" and log.n == 0 and len(log_o.bodies) == 1,
                   f"out={out!r} openai_bodies={len(log_o.bodies)}")
             exc = None
             try:
-                client.probe({**block(), "protocol": 3})
-            except client.LLMError as caught:
+                llm_probe.probe({**block(), "protocol": 3})
+            except llm_errors.LLMError as caught:
                 exc = caught
             check("a5 probe dispatches too: non-string protocol refused",
                   exc is not None and '"openai" or "anthropic"' in str(exc),
@@ -259,14 +260,14 @@ def case_b_wire_shape() -> None:
     with install_anthropic([message()]) as (log, orig):
         cfg = block(temperature=0.7, top_p=0.9, top_k=40, thinking=True,
                     repetition_penalty=1.1, extra_body={"bogus": 1})
-        out = client.chat(cfg, "hello")
+        out = llm_core.chat(cfg, "hello")
         check("b1 anthropic: returns the joined text content",
               out == "hi", f"out={out!r}")
         call = log.calls[0]
         check("b2 anthropic: model + user message + resolved max_tokens",
               call["model"] == "claude-sonnet-5-5"
               and call["messages"] == [{"role": "user", "content": "hello"}]
-              and call["max_tokens"] == client.config.DEFAULT_MAX_TOKENS,
+              and call["max_tokens"] == config.DEFAULT_MAX_TOKENS,
               f"call={ {k: call[k] for k in ('model', 'messages', 'max_tokens')} }")
         check("b3 anthropic: temperature/top_p/top_k ride extra_body",
               call["extra_body"].get("temperature") == 0.7
@@ -286,7 +287,7 @@ def case_b_wire_shape() -> None:
               log.cfgs[0]["base_url"] == BASE, f"cfgs={log.cfgs}")
 
     with install_anthropic([message()]) as (log, orig):
-        client.chat(block(temperature=None, top_p=None, top_k=None), "hi")
+        llm_core.chat(block(temperature=None, top_p=None, top_k=None), "hi")
         call = log.calls[0]
         check("b7 anthropic: NULL-valued knobs are omitted, not sent as null",
               "temperature" not in call.get("extra_body", {})
@@ -305,7 +306,7 @@ def case_c_structured_outputs_and_fallback() -> None:
         (400, "output_config is not supported by this endpoint"),
         message("ok"),
     ]) as (log, orig):
-        out = client.chat(block(), "hello", json_schema=SCHEMA,
+        out = llm_core.chat(block(), "hello", json_schema=SCHEMA,
                           meta_hook=metas.append)
         check("c1 guided-400: the fallback retry succeeds",
               out == "ok" and log.n == 2, f"out={out!r} n={log.n}")
@@ -328,7 +329,7 @@ def case_c_structured_outputs_and_fallback() -> None:
               f"metas={[(m['event'], m.get('guided_json')) for m in metas]}")
 
     with install_anthropic([(400, "output_format rejected here"), message("ok")]) as (log, orig):
-        client.chat(block(), "hello", json_schema=SCHEMA)
+        llm_core.chat(block(), "hello", json_schema=SCHEMA)
         check("c4 the legacy output_format name also triggers the fallback",
               log.n == 2 and "output_config" not in log.calls[1], f"n={log.n}")
 
@@ -338,7 +339,7 @@ def case_d_error_ladder() -> None:
     other 4xx raise immediately; a coded error body is NOT fatal here."""
     with install_anthropic([(429, "slow down"), message("ok")]) as (log, orig):
         with no_backoff():
-            out = client.chat(block(), "hi")
+            out = llm_core.chat(block(), "hi")
         check("d1 429: retried, then succeeded",
               out == "ok" and log.n == 2, f"out={out!r} n={log.n}")
 
@@ -346,8 +347,8 @@ def case_d_error_ladder() -> None:
         exc = None
         with no_backoff():
             try:
-                client.chat(block(), "hi", json_schema=SCHEMA)
-            except client.LLMError as caught:
+                llm_core.chat(block(), "hi", json_schema=SCHEMA)
+            except llm_errors.LLMError as caught:
                 exc = caught
         check("d2 unrelated armed 400: consumes the ladder then LLMError",
               exc is not None and "after 4 attempts" in str(exc) and log.n == 4,
@@ -358,8 +359,8 @@ def case_d_error_ladder() -> None:
     with install_anthropic([(403, "forbidden")]) as (log, orig):
         exc = None
         try:
-            client.chat(block(), "hi")
-        except client.LLMError as caught:
+            llm_core.chat(block(), "hi")
+        except llm_errors.LLMError as caught:
             exc = caught
         check("d4 other 4xx: immediate LLMError, single request",
               exc is not None and str(exc).startswith("HTTP 403 from") and log.n == 1,
@@ -368,12 +369,12 @@ def case_d_error_ladder() -> None:
     with install_anthropic([(400, '{"error": {"code": "1214"}}')]) as (log, orig):
         exc = None
         try:
-            client.chat(block(), "hi")
-        except client.LLMError as caught:
+            llm_core.chat(block(), "hi")
+        except llm_errors.LLMError as caught:
             exc = caught
         check("d5 a Z.AI-shaped coded body is NOT fatal on this protocol",
-              isinstance(exc, client.LLMError)
-              and not isinstance(exc, client.LLMFatal) and log.n == 1,
+              isinstance(exc, llm_errors.LLMError)
+              and not isinstance(exc, llm_errors.LLMFatal) and log.n == 1,
               f"exc={exc!r}")
 
 
@@ -385,7 +386,7 @@ def case_e_response_shape_and_usage() -> None:
              "cache_creation_input_tokens": 3}
     with install_anthropic([message("<think>hmm</think>\nanswer",
                                     stop_reason="end_turn", usage=usage)]) as (log, orig):
-        out = client.chat(block(), "hi", meta_hook=metas.append)
+        out = llm_core.chat(block(), "hi", meta_hook=metas.append)
         check("e1 <think> block stripped, content trimmed",
               out == "answer", f"out={out!r}")
         check("e2 stop_reason passes through as finish_reason",
@@ -400,7 +401,7 @@ def case_e_response_shape_and_usage() -> None:
               and metas[-1]["url"] == "http://x.test/v1/messages",
               f"url={metas[0]['url']!r}")
         check("e5 the anthropic params carry max_tokens",
-              metas[0]["params"].get("max_tokens") == client.config.DEFAULT_MAX_TOKENS,
+              metas[0]["params"].get("max_tokens") == config.DEFAULT_MAX_TOKENS,
               f"params={metas[0]['params']!r}")
 
     with install_anthropic([message("", stop_reason="max_tokens", usage={
@@ -410,8 +411,8 @@ def case_e_response_shape_and_usage() -> None:
         metas: list[dict] = []
         exc = None
         try:
-            client.chat(block(), "hi", meta_hook=metas.append)
-        except client.LLMError as caught:
+            llm_core.chat(block(), "hi", meta_hook=metas.append)
+        except llm_errors.LLMError as caught:
             exc = caught
         check("e6 empty text blocks: the thinking-budget diagnostic",
               exc is not None
@@ -431,21 +432,21 @@ def case_e_response_shape_and_usage() -> None:
         "POST", "http://x.test/v1/messages"))
     with install_anthropic([conn] * 4) as (log, orig):
         sleep_log = _SleepLog()
-        orig_time = client.time
-        orig_policy = client._DEFAULT_RETRY
+        orig_time = anthropic_backend.time
+        orig_policy = llm_retry._DEFAULT_RETRY
         # Pin the legacy schedule: the shipped default is longer and jittered.
-        client._DEFAULT_RETRY = {**orig_policy,
+        llm_retry._DEFAULT_RETRY = {**orig_policy,
                                  "backoff_seconds": [2, 4, 8], "jitter": 0}
-        client.time = sleep_log
+        anthropic_backend.time = sleep_log
         try:
             exc = None
             try:
-                client.chat(block(), "hi")
-            except client.LLMError as caught:
+                llm_core.chat(block(), "hi")
+            except llm_errors.LLMError as caught:
                 exc = caught
         finally:
-            client.time = orig_time
-            client._DEFAULT_RETRY = orig_policy
+            anthropic_backend.time = orig_time
+            llm_retry._DEFAULT_RETRY = orig_policy
         check("e8 connection ladder: 4 attempts with the 2/4/8 backoff",
               exc is not None and "failed after 4 attempts" in str(exc)
               and log.n == 4 and sleep_log.calls == [2, 4, 8],
@@ -456,35 +457,35 @@ def case_f_cache_and_no_auth() -> None:
     """The cache is keyed per protocol; an anthropic resolve builds its
     client on the bare origin; an empty key suppresses the Authorization
     header via the Omit sentinel."""
-    client._MODEL_CACHE.clear()
+    llm_probe._MODEL_CACHE.clear()
     with install_anthropic([{"data": [{"id": "claude-1"}]}]) as (log_a, orig_a):
         with install_openai_capture() as (log_o, orig_o):
-            got = client.resolve_model(BASE, protocol="anthropic")
+            got = llm_probe.resolve_model(BASE, protocol="anthropic")
             check("f1 anthropic resolve: returns the listed id",
                   got == "claude-1" and len(log_a.cfgs) == 1, f"got={got!r}")
             check("f2 anthropic resolve: cache key carries the protocol",
-                  client._MODEL_CACHE.get((BASE, None, "anthropic")) == "claude-1"
-                  and client._MODEL_CACHE.get((BASE, None, "openai")) is None,
-                  f"cache={dict(client._MODEL_CACHE)!r}")
+                  llm_probe._MODEL_CACHE.get((BASE, None, "anthropic")) == "claude-1"
+                  and llm_probe._MODEL_CACHE.get((BASE, None, "openai")) is None,
+                  f"cache={dict(llm_probe._MODEL_CACHE)!r}")
             check("f3 anthropic resolve: the client was built on the bare origin",
                   log_a.cfgs[0]["base_url"] == BASE, f"cfgs={log_a.cfgs}")
             check("f4 anthropic resolve: no-auth listing suppresses the header",
                   log_a.listings[-1]["extra_headers"] is not None
                   and "Authorization" in log_a.listings[-1]["extra_headers"],
                   f"listings={log_a.listings}")
-            got2 = client.resolve_model(BASE, protocol="anthropic")
+            got2 = llm_probe.resolve_model(BASE, protocol="anthropic")
             check("f5 the cached anthropic entry resolves without a refetch",
                   got2 == "claude-1" and len(log_a.cfgs) == 1, f"got2={got2!r}")
-    client._MODEL_CACHE.clear()
+    llm_probe._MODEL_CACHE.clear()
 
     with install_anthropic([message()]) as (log, orig):
-        client.chat(block(), "hi")
+        llm_core.chat(block(), "hi")
         call = log.calls[0]
         check("f6 no-auth chat: the Authorization header is omitted, not empty",
               call.get("extra_headers") is not None
               and "Authorization" in call["extra_headers"],
               f"extra_headers={call.get('extra_headers')!r}")
-    client._MODEL_CACHE.clear()
+    llm_probe._MODEL_CACHE.clear()
 
 
 def main() -> int:

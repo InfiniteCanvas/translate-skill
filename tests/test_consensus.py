@@ -14,7 +14,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client, config, consensus
+from lib import config
+from lib.llm import consensus as llm_consensus, core as llm_core, errors as llm_errors, probe as llm_probe
 from lib.logs import logger
 
 PASSED = 0
@@ -50,7 +51,7 @@ def make_project(root: Path, name: str,
                  local_consensus: str | None = None,
                  local_job_templates: dict[str, str] | None = None) -> Path:
     """A sandbox project with a templates/ dir; consensus.md is left OUT so
-    consensus.chat exercises the skill-assets fallback, unless
+    llm.consensus.chat exercises the skill-assets fallback, unless
     local_consensus text is given (then it becomes the project's copy).
     local_job_templates maps any further template file name to the project's
     own text, e.g. a consensus_<job>.md override."""
@@ -98,13 +99,13 @@ def _events_named(proj: Path, name: str) -> list[str]:
 def reset_globals() -> None:
     """Per-case module resets: the announce dedup and the logger's run
     pointer (so each sandbox's logs/ owns its run's trace)."""
-    consensus._ANNOUNCED.clear()
+    llm_consensus._ANNOUNCED.clear()
     logger._run_path = None
 
 
 class FakeChat:
-    """Stand-in for client.chat, installed by attribute swap on the
-    lib.client module. Records every call as a dict (classified later BY
+    """Stand-in for llm.core.chat, installed by attribute swap on the
+    lib.llm.core module. Records every call as a dict (classified later BY
     PROMPT CONTENT, never order) and never invokes meta_hook itself --
     the tests invoke captured hooks explicitly for trace-log checks.
     Failures are scripted per provider-block model (fan-out candidates)
@@ -129,11 +130,11 @@ class FakeChat:
                            "meta_hook": meta_hook})
         if prompt != TASK_PROMPT:
             if self.fail_consensus:
-                raise client.LLMError("consensus endpoint down")
+                raise llm_errors.LLMError("consensus endpoint down")
             return "merged-final"
         model = provider_cfg.get("model")
         if model in self.fail_models:
-            raise client.LLMError(f"boom {model}")
+            raise llm_errors.LLMError(f"boom {model}")
         return f"reply-{model}"
 
     def fanout(self) -> list[dict]:
@@ -149,25 +150,25 @@ class FakeChat:
 
 @contextlib.contextmanager
 def patched_chat(fake: FakeChat):
-    """Swap client.chat on the module singleton (worker threads resolve the
+    """Swap llm.core.chat on the module singleton (worker threads resolve the
     same module object, so pool.submit captures the fake too)."""
-    orig = client.chat
-    client.chat = fake
+    orig = llm_core.chat
+    llm_core.chat = fake
     try:
         yield
     finally:
-        client.chat = orig
+        llm_core.chat = orig
 
 
 @contextlib.contextmanager
 def patched_resolve_model(raisr):
-    """Swap client.resolve_model (label resolution only; avoids any network)."""
-    orig = client.resolve_model
-    client.resolve_model = raisr
+    """Swap llm.probe.resolve_model (label resolution only; avoids any network)."""
+    orig = llm_probe.resolve_model
+    llm_probe.resolve_model = raisr
     try:
         yield
     finally:
-        client.resolve_model = orig
+        llm_probe.resolve_model = orig
 
 
 def case_a_single_block() -> None:
@@ -184,7 +185,7 @@ def case_a_single_block() -> None:
         fake = FakeChat()
         buf = io.StringIO()
         with patched_chat(fake), contextlib.redirect_stdout(buf):
-            text = consensus.chat(proj, cfg, "translator", TASK_PROMPT,
+            text = llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT,
                                   json_schema=schema, max_tokens=1000)
         out = buf.getvalue()
         check("a1 single block: exactly one chat call with that block and the task args",
@@ -222,9 +223,9 @@ def case_b_two_blocks() -> None:
         fake = FakeChat()
         buf = io.StringIO()
         with patched_chat(fake), contextlib.redirect_stdout(buf):
-            r1 = consensus.chat(proj, cfg, "translator", TASK_PROMPT,
+            r1 = llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT,
                                 json_schema=schema, max_tokens=1000)
-            r2 = consensus.chat(proj, cfg, "translator", TASK_PROMPT,
+            r2 = llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT,
                                 json_schema=schema, max_tokens=1000)
         out = buf.getvalue()
         fan, con = fake.fanout(), fake.consensus()
@@ -261,7 +262,7 @@ def case_b_two_blocks() -> None:
         cfg = two_block_cfg(block("c-merge", temperature=0.2, max_tokens=512))
         fake = FakeChat()
         with patched_chat(fake):
-            consensus.chat(proj, cfg, "translator", TASK_PROMPT,
+            llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT,
                            json_schema=None, max_tokens=4096)
         con = fake.consensus()
         check("b7 two blocks: consensus max_tokens never drops below the task cap",
@@ -286,7 +287,7 @@ def case_c_meta_keys() -> None:
         cfg = two_block_cfg(block("c-merge", temperature=0.2))
         fake = FakeChat()
         with patched_chat(fake):
-            consensus.chat(proj, cfg, "translator", TASK_PROMPT,
+            llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT,
                            json_schema=None, max_tokens=1000)
         for i, call in enumerate(fake.calls):
             call["meta_hook"]({"event": "llm_request",
@@ -325,12 +326,12 @@ def case_d_second_candidate_fails() -> None:
         exc: Exception | None = None
         with patched_chat(fake), contextlib.redirect_stdout(buf):
             try:
-                consensus.chat(proj, cfg, "translator", TASK_PROMPT)
+                llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT)
             except Exception as caught:
                 exc = caught
         out = buf.getvalue()
         check("d1 candidate 2 failed: the call raises instead of returning",
-              exc is not None and isinstance(exc, client.LLMError),
+              exc is not None and isinstance(exc, llm_errors.LLMError),
               f"exc={exc!r}")
         check("d2 candidate 2 failed: no consensus call was made",
               len(fake.consensus()) == 0, f"con={len(fake.consensus())}")
@@ -352,11 +353,11 @@ def case_e_first_candidate_fails() -> None:
         exc: Exception | None = None
         with patched_chat(fake), contextlib.redirect_stdout(buf):
             try:
-                consensus.chat(proj, cfg, "translator", TASK_PROMPT)
+                llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT)
             except Exception as caught:
                 exc = caught
         check("e1 candidate 1 failed: raises, no survivor is substituted",
-              exc is not None and isinstance(exc, client.LLMError)
+              exc is not None and isinstance(exc, llm_errors.LLMError)
               and len(fake.consensus()) == 0
               and "candidate 1/2 (m1) failed: LLMError: boom m1"
               in buf.getvalue(), f"exc={exc!r} out={buf.getvalue()!r}")
@@ -377,11 +378,11 @@ def case_f_all_candidates_fail() -> None:
         buf = io.StringIO()
         with patched_chat(fake), contextlib.redirect_stdout(buf):
             try:
-                consensus.chat(proj, cfg, "translator", TASK_PROMPT)
+                llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT)
             except Exception as caught:
                 exc = caught
-        check("f1 all failed: raises client.LLMError",
-              isinstance(exc, client.LLMError), f"exc={exc!r}")
+        check("f1 all failed: raises llm.errors.LLMError",
+              isinstance(exc, llm_errors.LLMError), f"exc={exc!r}")
         check("f2 all failed: BOTH candidates are named before the raise",
               "[FAIL] consensus: translator candidate 1/2 (m1) failed: "
               "LLMError: boom m1" in buf.getvalue()
@@ -407,11 +408,11 @@ def case_g_consensus_call_fails() -> None:
         exc: Exception | None = None
         with patched_chat(fake), contextlib.redirect_stdout(buf):
             try:
-                consensus.chat(proj, cfg, "translator", TASK_PROMPT)
+                llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT)
             except Exception as caught:
                 exc = caught
         check("g1 consensus call failed: raises instead of degrading",
-              exc is not None and isinstance(exc, client.LLMError),
+              exc is not None and isinstance(exc, llm_errors.LLMError),
               f"exc={exc!r}")
         check("g2 consensus call failed: no 'without merging' fallback remains",
               "without merging" not in buf.getvalue()
@@ -447,7 +448,7 @@ def case_h_explicit_consensus_array() -> None:
 def case_i_unresolved_model_label() -> None:
     """A block with model None and an unresolvable endpoint labels its
     candidate "(unresolved model)" instead of failing the task. The label
-    path is isolated by swapping client.resolve_model with a raiser (no
+    path is isolated by swapping llm.probe.resolve_model with a raiser (no
     network, no /models dependency)."""
     reset_globals()
     with tempfile.TemporaryDirectory() as td:
@@ -460,7 +461,7 @@ def case_i_unresolved_model_label() -> None:
 
         fake = FakeChat()
         with patched_resolve_model(boom_resolve), patched_chat(fake):
-            text = consensus.chat(proj, cfg, "translator", TASK_PROMPT)
+            text = llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT)
         con = fake.consensus()
         check("i1 unresolved model: candidate labeled (unresolved model), task still merges",
               len(con) == 1
@@ -488,7 +489,7 @@ def case_local_template_wins() -> None:
         cfg = two_block_cfg(block("c-merge", temperature=0.2))
         fake = FakeChat()
         with patched_chat(fake):
-            consensus.chat(proj, cfg, "translator", TASK_PROMPT)
+            llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT)
         con = fake.consensus()
         check("local template: the project's consensus_<job>.md wins over the "
               "skill's copy of the same name",
@@ -510,7 +511,7 @@ def case_local_template_wins() -> None:
                "log_llm": True}
         fake = FakeChat()
         with patched_chat(fake):
-            consensus.chat(proj, cfg, "auditor", TASK_PROMPT)
+            llm_consensus.chat(proj, cfg, "auditor", TASK_PROMPT)
         con = fake.consensus()
         check("fallback: a job with no per-job template resolves the general "
               "consensus.md, and the project's copy of it still wins",
@@ -530,7 +531,7 @@ def case_local_template_wins() -> None:
         cfg = two_block_cfg(block("c-merge", temperature=0.2))
         fake = FakeChat()
         with patched_chat(fake):
-            consensus.chat(proj, cfg, "translator", TASK_PROMPT)
+            llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT)
         con = fake.consensus()
         check("precedence: a shipped per-job template beats a project-local "
               "general consensus.md (the per-job name resolves first)",
@@ -568,11 +569,11 @@ def case_j_per_job_arbitrator() -> None:
                "log_llm": True}
         fake = FakeChat()
         with patched_chat(fake), contextlib.redirect_stdout(io.StringIO()):
-            r_t = consensus.chat(proj, cfg, "translator", TASK_PROMPT,
+            r_t = llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT,
                                  max_tokens=1000)
             t_con = list(fake.consensus())
             fake.calls.clear()
-            r_a = consensus.chat(proj, cfg, "annotator", TASK_PROMPT,
+            r_a = llm_consensus.chat(proj, cfg, "annotator", TASK_PROMPT,
                                  max_tokens=1000)
             a_con = list(fake.consensus())
 
@@ -604,7 +605,7 @@ def case_k_retry_stdout() -> None:
     reset_globals()
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), "proj")
-        hook = consensus._trace_hook(proj, "reviewer",
+        hook = llm_consensus._trace_hook(proj, "reviewer",
                                      chapter="CHAPTER_0001.md")
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -651,12 +652,12 @@ def case_l_arbitration_failure_is_the_callers() -> None:
             exc: Exception | None = None
             with patched_chat(fake), contextlib.redirect_stdout(io.StringIO()):
                 try:
-                    consensus.chat(proj, cfg, "translator", TASK_PROMPT, **extra)
+                    llm_consensus.chat(proj, cfg, "translator", TASK_PROMPT, **extra)
                 except Exception as caught:
                     exc = caught
             events = fatal_events(proj)
             check(f"l1 arbitration={arbitration}: a failed candidate still raises",
-                  isinstance(exc, client.LLMError) and not fake.consensus(),
+                  isinstance(exc, llm_errors.LLMError) and not fake.consensus(),
                   f"exc={exc!r}")
             if arbitration is None:
                 check("l2 default: the fatal event is unchanged and says the run stops",

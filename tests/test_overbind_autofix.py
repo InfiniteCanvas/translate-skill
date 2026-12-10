@@ -24,7 +24,7 @@ retranslation cannot fix now has two structural exits, and one ordinary one.
 The provider seams follow the suite's established convention: pipeline._chat
 monkeypatched for the reviewer/translator/glossary/annotator jobs (the fake's
 branch order is load-bearing, mock_server.py prompt sniffing) and
-consensus.chat swapped for the verify job the investigation calls (the
+llm.consensus.chat swapped for the verify job the investigation calls (the
 test_verify_cascade Stub shape) -- nothing between run_chapter and the
 provider seam is replaced.
 
@@ -58,7 +58,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import config, consensus, glossary, pipeline, project, verify
+from lib import config, glossary, pipeline, project, verify
+from lib.llm import consensus as llm_consensus
 from lib.logs import logger
 
 PASSED = 0
@@ -113,7 +114,7 @@ def run(proj: Path, chat, consensus_chat=None, **kwargs):
     """run_chapter with the provider seams swapped; returns (outcome, stdout,
     verify_prompts, exc). verify_prompts collects the investigation's prompts."""
     verify_prompts: list[str] = []
-    orig_consensus = consensus.chat
+    orig_consensus = llm_consensus.chat
 
     def consensus_stub(project_dir, cfg, job, prompt, json_schema=None,
                        max_tokens=None, chapter=None, arbitration=None):
@@ -127,7 +128,7 @@ def run(proj: Path, chat, consensus_chat=None, **kwargs):
     outcome, out, exc = None, None, None
     buf = io.StringIO()
     try:
-        consensus.chat = consensus_stub
+        llm_consensus.chat = consensus_stub
         with contextlib.redirect_stdout(buf):
             outcome = pipeline.run_chapter(proj, CHAPTER, config.load_config(proj),
                                            **kwargs)
@@ -135,7 +136,7 @@ def run(proj: Path, chat, consensus_chat=None, **kwargs):
         exc = caught
     finally:
         pipeline._chat = real_chat
-        consensus.chat = orig_consensus
+        llm_consensus.chat = orig_consensus
     return outcome, buf.getvalue(), verify_prompts, exc
 
 
@@ -184,7 +185,7 @@ def reviewer_script(verdicts: list[tuple[bool, list[str]]]):
 
 
 def verify_script(verdict_rows: list[dict]):
-    """consensus.chat responder for the verify job: one verdicts payload no
+    """llm.consensus.chat responder for the verify job: one verdicts payload no
     matter how many batches call."""
     def responder(prompt, chapter):
         return json.dumps({"verdicts": verdict_rows}, ensure_ascii=False)

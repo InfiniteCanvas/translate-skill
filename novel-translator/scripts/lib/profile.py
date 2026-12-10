@@ -7,7 +7,8 @@ from __future__ import annotations
 import random
 from pathlib import Path
 
-from lib import client, consensus, pipeline, project
+from lib import pipeline, project
+from lib.llm import consensus, extract as llm_extract
 from lib.pipeline import _lang_name, fill
 
 PROFILE_SCHEMA: dict = {
@@ -78,7 +79,7 @@ def generate_profile(
     resp = consensus.chat(
         project_dir, cfg, "profile", prompt, json_schema=PROFILE_SCHEMA,
     )
-    data = client.extract_json(resp)
+    data = llm_extract.extract_json(resp)
     if not isinstance(data, dict):
         raise ProfileError("profile response is not a JSON object")
     summary = data.get("style_summary")

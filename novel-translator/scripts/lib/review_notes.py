@@ -34,7 +34,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from lib import client, config, consensus, pipeline, project, tn
+from lib import config, pipeline, project, tn
+from lib.llm import consensus, errors as llm_errors, extract as llm_extract
 from lib.logs import logger
 from lib.pipeline import _lang_name, fill
 
@@ -240,7 +241,7 @@ def _model_findings(
                 project_dir, cfg, "reviewer", prompt,
                 json_schema=FINDINGS_SCHEMA,
             )
-            data = client.extract_json(resp)
+            data = llm_extract.extract_json(resp)
             if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
                 raise ValueError(
                     "notes review response is not a JSON object with a findings list"
@@ -282,7 +283,7 @@ def _model_findings(
                     "suggestion": suggestion if isinstance(suggestion, str) else "",
                     "origin": "model",
                 })
-        except (client.LLMFatal, client.LLMExhausted):
+        except (llm_errors.LLMFatal, llm_errors.LLMExhausted):
             raise
         except Exception as exc:
             errors.append(f"batch {i}/{n}: {exc}")

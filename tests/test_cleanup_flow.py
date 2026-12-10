@@ -307,7 +307,7 @@ def case_truncated_retry_cap() -> None:
     block (128000) sits below translate_max_output_tokens (256000). Since v012
     that is a SUPPORTED configuration, not a defect -- the block's own limit
     wins for SIZING while the ceiling is still what gets sent, so
-    client.chat lowers it per block.
+    llm.core.chat lowers it per block.
 
     The trap this case exists to catch: escalated used to be computed from the
     packing cap, so with the ceiling binding it collapsed to 128000 and the

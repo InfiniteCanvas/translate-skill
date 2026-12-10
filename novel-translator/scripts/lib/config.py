@@ -74,7 +74,7 @@ DEFAULTS: dict = {
     "patch_max_lines": 8,
     "patch_context_window": 3,
     "patch_max_attempts": 2,
-    # Per-call transport retry policy (client.py's ladder). Structured as a
+    # Per-call transport retry policy (the llm package's ladder). Structured as a
     # nested object so a project or the local overlay can tune one knob
     # without restating the rest; see retry_policy() for the resolved shape
     # and the validation contract.
@@ -183,7 +183,7 @@ def _normalize_per_job_consensus(providers: dict, normalized: dict) -> None:
 
     The keys are deliberately NOT filled. consensus_provider() layers the
     defaults at READ time instead, because the test suite -- and any in-process
-    caller -- hands consensus.chat a hand-built cfg that never passed through
+    caller -- hands llm.consensus.chat a hand-built cfg that never passed through
     load_config. Resolving at read time keeps one cfg resolving identically
     however it was built; pre-filling here would make the two worlds disagree.
 
@@ -213,7 +213,7 @@ def _normalize_providers(providers: dict, require_base_url: bool = True) -> dict
     blocks with every default key filled.
 
     providers.<job> is now an array of blocks -- the consensus fan-out
-    (lib/consensus.py) runs one model per block. A bare dict is the legacy
+    (lib/llm/consensus.py) runs one model per block. A bare dict is the legacy
     single-block shape and normalizes to a one-element list, so
     pre-consensus config.json files load unchanged. A missing non-translator
     job inherits the translator's whole list (except `characters`, which
@@ -400,7 +400,7 @@ def retry_policy(cfg: dict) -> dict:
     of the knobs; absent knobs keep the layer-0 value, exactly like every
     other config key. Hand-built cfg dicts in tests (which never pass through
     load_config) get the defaults unless they author a `retry` block, so
-    client.chat's behavior with no config is the documented default and needs
+    llm.core.chat's behavior with no config is the documented default and needs
     no special-casing.
 
     Semantics of the resolved keys:
@@ -681,7 +681,7 @@ def consensus_provider(cfg: dict, job: str) -> dict:
     quietly un-point a working provider").
 
     Resolved at READ time rather than in _normalize_providers, because the test
-    suite and any in-process caller hand consensus.chat a hand-built cfg that
+    suite and any in-process caller hand llm.consensus.chat a hand-built cfg that
     never passed through load_config; resolving here keeps one cfg resolving
     identically however it was built. That is also why the normalizer stores
     `consensus_<job>` WITHOUT pre-filled keys.
@@ -712,12 +712,12 @@ def block_cap(block: dict) -> int:
     `max_tokens` is what the block ASKS for; `max_tokens_limit` -- when
     authored -- is what its provider will ACCEPT. The effective cap is the
     smaller, and it is the single source of truth for every reader: what
-    client.chat sends (including the consensus synthesis, whose floor is set
+    llm.core.chat sends (including the consensus synthesis, whose floor is set
     elsewhere), and what pipeline packs a chapter into.
 
     The two keys exist because `max_tokens` alone cannot express both. A
     consensus block set to 65536 may be deliberately under-provisioned to
-    merge much larger candidates (consensus.chat raises it with max()), or it
+    merge much larger candidates (llm.consensus.chat raises it with max()), or it
     may be the provider's real rejection threshold (Z.AI refuses anything
     above 131072). Same number, opposite intent, and only the second may not
     be exceeded. Absent the limit this is exactly `max_tokens`, so no existing

@@ -15,7 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from lib import balance, client, config, consensus, glossary, pipeline, project
+from lib import balance, config, glossary, pipeline, project
+from lib.llm import consensus, errors as llm_errors, extract as llm_extract
 from lib.pipeline import _lang_name, fill
 
 KINDS = ("mistranslation", "wrong_language", "definition", "category",
@@ -196,7 +197,7 @@ def _model_findings(
                 project_dir, cfg, "glossary", prompt,
                 json_schema=REVIEW_SCHEMA,
             )
-            data = client.extract_json(resp)
+            data = llm_extract.extract_json(resp)
             if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
                 raise ValueError("review response is not a JSON object with a findings list")
             batch_sources = {entry.get("source") for entry in batch}
@@ -226,7 +227,7 @@ def _model_findings(
                     "action": action if isinstance(action, str) else "",
                     "origin": "model",
                 })
-        except (client.LLMFatal, client.LLMExhausted):
+        except (llm_errors.LLMFatal, llm_errors.LLMExhausted):
             raise
         except Exception as exc:
             errors.append(f"batch {i}/{n}: {exc}")

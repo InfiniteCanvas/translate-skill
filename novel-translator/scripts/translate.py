@@ -55,7 +55,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from lib import characters, client, config, consensus, cover, epub, fix, glossary, pipeline, project, replace, review, review_notes, story, tn, tn_recheck, vcs
+from lib import characters, config, cover, epub, fix, glossary, pipeline, project, replace, review, review_notes, story, tn, tn_recheck, vcs
+from lib.llm import consensus, core as llm_core, errors as llm_errors, extract as llm_extract, probe as llm_probe
 from lib.logs import dashboard, logger, report
 from lib import profile as profile_mod
 from lib import styles as styles_mod
@@ -86,7 +87,7 @@ def _run_start(project_dir: Path, cfg: dict, manifest: list[dict] | None,
 
     Emitted from the cmd_ layer, not translate.main: main is a thin
     dispatcher with no config, manifest or results in scope. `ping` is
-    excluded on purpose -- its probe bypasses consensus.chat, so its run_end
+    excluded on purpose -- its probe bypasses llm.consensus.chat, so its run_end
     could only report fabricated zeros.
     """
     logger.log_event(project_dir, {
@@ -485,7 +486,7 @@ def cmd_init(args: argparse.Namespace, project_dir: Path) -> int:
                 json.dumps(novel_info, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
             )
             print(f"[init] style profile: {prof.get('style_summary', '')[:100]}")
-        except (client.LLMFatal, client.LLMExhausted):
+        except (llm_errors.LLMFatal, llm_errors.LLMExhausted):
             raise
         except Exception as exc:
             print(f"[warn] style profile generation failed: {exc}")
@@ -673,8 +674,8 @@ def _ping_one(label: str, pcfg: dict) -> tuple[bool, str | None]:
     """
     base_url = str(pcfg.get("base_url", ""))
     try:
-        resolved = client.resolve_model(
-            base_url, headers=client.auth_headers(pcfg),
+        resolved = llm_probe.resolve_model(
+            base_url, headers=llm_core.auth_headers(pcfg),
             protocol=pcfg.get("protocol", "openai"))
         extra = f" (config model: {pcfg['model']})" if pcfg.get("model") else ""
         print(f"[ok] {label} {base_url} -> {resolved}{extra}")
@@ -684,7 +685,7 @@ def _ping_one(label: str, pcfg: dict) -> tuple[bool, str | None]:
             print(f"[FAIL] {label} {base_url} -> {_ping_err(exc)}")
             return False, None
         try:
-            client.probe(pcfg)
+            llm_probe.probe(pcfg)
             print(
                 f"[ok] {label} {base_url} -> {pcfg['model']} "
                 f"(chat ok; /models failed: {_ping_err(exc)})"
@@ -899,7 +900,7 @@ def cmd_profile(args: argparse.Namespace, project_dir: Path) -> int:
         _run_start(project_dir, cfg, None, "profile",
                    chapters=sample_chapters, chars=sample_chars)
         prof = profile_mod.generate_profile(project_dir, cfg, sample_chapters, sample_chars)
-    except (client.LLMFatal, client.LLMExhausted):
+    except (llm_errors.LLMFatal, llm_errors.LLMExhausted):
         _run_end(project_dir, "profile", "failed")
         raise
     except Exception as exc:
@@ -1179,7 +1180,7 @@ def cmd_recap(args: argparse.Namespace, project_dir: Path) -> int:
             continue
         try:
             recap = story.regenerate_recap(project_dir, cfg, manifest, file)
-        except (client.LLMFatal, client.LLMExhausted):
+        except (llm_errors.LLMFatal, llm_errors.LLMExhausted):
             _run_end(project_dir, "recap", "failed")
             raise
         except Exception as exc:
@@ -1232,7 +1233,7 @@ def cmd_verify(args: argparse.Namespace, project_dir: Path) -> int:
     _run_start(project_dir, cfg, manifest, "verify", out=str(out_path))
     try:
         result = verify_mod.verify_project(project_dir, cfg)
-    except (client.LLMFatal, client.LLMExhausted):
+    except (llm_errors.LLMFatal, llm_errors.LLMExhausted):
         _run_end(project_dir, "verify", "failed")
         raise
 
@@ -1710,7 +1711,7 @@ def cmd_glossary_context(args: argparse.Namespace, project_dir: Path) -> int:
             resp = pipeline._chat(project_dir, cfg, "glossary", prompt,
                                   json_schema=pipeline.CONTEXTS_SCHEMA,
                                   chapter=file)
-            data = client.extract_json(resp)
+            data = llm_extract.extract_json(resp)
             contexts = data.get("contexts") if isinstance(data, dict) else None
             if not isinstance(contexts, list):
                 raise ValueError("contexts is not a list")
@@ -2725,10 +2726,10 @@ def main(argv: list[str] | None = None) -> int:
     except CliError as exc:
         _fail(str(exc))
         return 2
-    except client.LLMFatal as exc:
+    except llm_errors.LLMFatal as exc:
         _fail(f"provider refused the request and retrying cannot help: {exc}")
         return 3
-    except client.LLMExhausted as exc:
+    except llm_errors.LLMExhausted as exc:
         # Exit 4 is the resumable lane: the provider was rate-limited or
         # unreachable for the whole ladder, not wrong about the request. The
         # terminal line carries a stable retry_after_s=N token when the
@@ -2746,7 +2747,7 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         _fail(str(exc))
         return 2
-    except client.LLMError as exc:
+    except llm_errors.LLMError as exc:
         _fail(str(exc))
         return 3
     except KeyboardInterrupt:

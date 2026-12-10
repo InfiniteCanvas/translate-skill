@@ -24,7 +24,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import characters, client, config, pipeline
+from lib import characters, config, pipeline
+from lib.llm import errors as llm_errors
 from lib.logs import logger
 
 PASSED = 0
@@ -286,7 +287,7 @@ def case_exhausted_absorbed() -> None:
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), entries=[dict(LIN)])
         calls: list[dict] = []
-        outcome, out, exc = run(proj, make_fake(calls, char_exc=client.LLMExhausted("rate limited")))
+        outcome, out, exc = run(proj, make_fake(calls, char_exc=llm_errors.LLMExhausted("rate limited")))
         check("8a exhausted: LLMExhausted is absorbed, chapter translates",
               exc is None and outcome == "translated"
               and "character extraction failed - continuing" in out, f"{outcome} {exc!r}")
@@ -296,9 +297,9 @@ def case_fatal_propagates() -> None:
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), entries=[dict(LIN)])
         calls: list[dict] = []
-        outcome, out, exc = run(proj, make_fake(calls, char_exc=client.LLMFatal("dead key")))
+        outcome, out, exc = run(proj, make_fake(calls, char_exc=llm_errors.LLMFatal("dead key")))
         check("9a fatal: LLMFatal propagates out of run_chapter",
-              isinstance(exc, client.LLMFatal), f"outcome={outcome} exc={exc!r}")
+              isinstance(exc, llm_errors.LLMFatal), f"outcome={outcome} exc={exc!r}")
 
 
 def case_off_means_off() -> None:

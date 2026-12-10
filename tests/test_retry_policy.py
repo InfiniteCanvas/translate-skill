@@ -2,7 +2,8 @@
 # requires-python = ">=3.11"
 # dependencies = ["openai>=1.60", "anthropic>=1.0", "httpx2>=2.0"]
 # ///
-"""Tests for the rate-limit-aware retry policy in lib/client.py.
+"""Tests for the rate-limit-aware retry policy in lib/llm/ (retry.py helpers
+and the openai_backend ladder).
 
 Pinned behaviour:
 
@@ -39,7 +40,8 @@ import openai
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client, config
+from lib import config
+from lib.llm import core as llm_core, errors as llm_errors, openai_backend, retry as llm_retry
 
 PASSED = 0
 FAILED: list[str] = []
@@ -117,20 +119,20 @@ def run(script: list, policy: dict, *, json_schema: dict | None = None,
                                 StubOpenAI, SleepLog]:
     stub = StubOpenAI(script)
     log = SleepLog()
-    orig_client, orig_time = client._openai_client, client.time
-    client._openai_client = lambda cfg: stub
-    client.time = log
+    orig_client, orig_time = openai_backend._openai_client, openai_backend.time
+    openai_backend._openai_client = lambda cfg: stub
+    openai_backend.time = log
     out: str | None = None
     exc: Exception | None = None
     try:
         try:
-            out = client.chat(PROVIDER, "hi", json_schema=json_schema,
+            out = llm_core.chat(PROVIDER, "hi", json_schema=json_schema,
                               meta_hook=meta_hook, retry=policy)
         except Exception as caught:  # noqa: BLE001 - the class is the subject
             exc = caught
     finally:
-        client._openai_client = orig_client
-        client.time = orig_time
+        openai_backend._openai_client = orig_client
+        openai_backend.time = orig_time
     return out, exc, stub, log
 
 
@@ -149,13 +151,13 @@ def case_1_hint_parsing() -> None:
         ("x-ratelimit-reset ISO", {"x-ratelimit-reset": iso}, 25),
     ]
     for name, headers, expected in cases:
-        seconds, reset_at = client._retry_after_seconds(
+        seconds, reset_at = llm_retry._retry_after_seconds(
             status_error(429, "slow", headers))
         check(f"1 {name}",
               seconds is not None and abs(seconds - expected) <= 2
               and isinstance(reset_at, str) and reset_at,
               f"seconds={seconds!r} reset_at={reset_at!r}")
-    seconds, reset_at = client._retry_after_seconds(status_error(429, "slow"))
+    seconds, reset_at = llm_retry._retry_after_seconds(status_error(429, "slow"))
     check("1 no hint -> (None, None)", seconds is None and reset_at is None,
           f"seconds={seconds!r} reset_at={reset_at!r}")
 
@@ -184,7 +186,7 @@ def case_3_hint_beyond_the_cap() -> None:
         [status_error(429, "daily cap", {"retry-after": "999"})],
         {**POLICY, "max_wait_seconds": 60})
     check("3 immediate LLMExhausted, one request",
-          type(exc) is client.LLMExhausted and stub.n == 1, f"exc={exc!r}")
+          type(exc) is llm_errors.LLMExhausted and stub.n == 1, f"exc={exc!r}")
     check("3 nothing slept", sleeps.calls == [], f"sleeps={sleeps.calls}")
     check("3 the hint survives on the exception and in the message",
           getattr(exc, "retry_after_s", None) == 999
@@ -196,7 +198,7 @@ def case_4_exhaustion_classes() -> None:
     out, exc, stub, _ = run([status_error(503, "down")] * POLICY["max_attempts"],
                             POLICY)
     check("4 5xx exhaustion -> LLMExhausted",
-          type(exc) is client.LLMExhausted and stub.n == POLICY["max_attempts"],
+          type(exc) is llm_errors.LLMExhausted and stub.n == POLICY["max_attempts"],
           f"exc={exc!r}")
     check("4 a bare 5xx has no hint", getattr(exc, "retry_after_s", None) is None,
           f"exc={exc!r}")
@@ -205,22 +207,22 @@ def case_4_exhaustion_classes() -> None:
         request=httpx2.Request("POST", "http://llm.test/v1/chat/completions"))
     out, exc, stub, _ = run([conn] * POLICY["max_attempts"], POLICY)
     check("4 connection exhaustion -> LLMExhausted",
-          type(exc) is client.LLMExhausted, f"exc={exc!r}")
+          type(exc) is llm_errors.LLMExhausted, f"exc={exc!r}")
 
     out, exc, stub, _ = run(
         [status_error(400, "model rejected the request")] * POLICY["max_attempts"],
         POLICY, json_schema=SCHEMA)
     check("4 retryable-400 exhaustion stays a plain LLMError",
-          type(exc) is client.LLMError, f"exc={exc!r}")
+          type(exc) is llm_errors.LLMError, f"exc={exc!r}")
 
 
 def case_5_backoff_mechanics() -> None:
     """The schedule repeats its last entry; a hint overrides jitter."""
-    w = client._wait_seconds({**POLICY, "backoff_seconds": [5, 30]}, 2, None)
+    w = llm_retry._wait_seconds({**POLICY, "backoff_seconds": [5, 30]}, 2, None)
     check("5 second failure uses the second entry", w == 30, f"w={w}")
-    w = client._wait_seconds({**POLICY, "backoff_seconds": [5, 30]}, 9, None)
+    w = llm_retry._wait_seconds({**POLICY, "backoff_seconds": [5, 30]}, 9, None)
     check("5 past the end repeats the last entry", w == 30, f"w={w}")
-    w = client._wait_seconds({**POLICY, "backoff_seconds": [5], "jitter": 1},
+    w = llm_retry._wait_seconds({**POLICY, "backoff_seconds": [5], "jitter": 1},
                              1, 42)
     check("5 a provider hint is never jittered", w == 42, f"w={w}")
 

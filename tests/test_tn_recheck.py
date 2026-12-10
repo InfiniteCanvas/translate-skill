@@ -42,7 +42,7 @@ the failed chapter to exit 1).
 Every case builds a full sandbox project (source/, translated/,
 chapters.json, optional tn_history.json) inside tempfile.TemporaryDirectory()
 — repo fixtures are never touched. The annotator LLM is a stub returning a
-canned JSON string (recheck runs client.extract_json over it). Files are
+canned JSON string (recheck runs llm.extract.extract_json over it). Files are
 written with explicit LF newlines so byte-level comparisons are
 deterministic.
 
@@ -151,7 +151,7 @@ def make_project(td: str, chapters: list[dict]) -> tuple[Path, list[dict]]:
 
 def fake_chat_factory(payload: dict, sink: list | None = None):
     """Stub annotator: returns the canned payload as a JSON string (the
-    engine runs client.extract_json over it); optionally records prompts."""
+    engine runs llm.extract.extract_json over it); optionally records prompts."""
     def chat(prompt: str) -> str:
         if sink is not None:
             sink.append(prompt)

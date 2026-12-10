@@ -23,7 +23,7 @@ actually runs: one case drives a real rejection through run_chapter and reads
 the prompt the investigation sent, so a miswired chain cannot pass on
 signature introspection alone.
 
-The provider seam is stubbed at consensus.chat throughout, so no suite here
+The provider seam is stubbed at llm.consensus.chat throughout, so no suite here
 contacts a network. Nothing else is stubbed on that path -- the pipeline's
 FAITH gate and lib/verify.investigate_faith both run for real.
 """
@@ -38,8 +38,9 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import (client, consensus, config, fix, glossary, pipeline,
+from lib import (config, fix, glossary, pipeline,
                  project, verify)
+from lib.llm import consensus as llm_consensus
 from lib.logs import logger
 import translate
 
@@ -134,7 +135,7 @@ def make_project(root: Path, translated_body: str) -> Path:
 
 
 class Stub:
-    """Swaps consensus.chat so no provider is contacted and every call is
+    """Swaps llm.consensus.chat so no provider is contacted and every call is
     recorded as (job, chapter)."""
 
     def __init__(self, responder):
@@ -142,12 +143,12 @@ class Stub:
         self.calls: list[tuple[str, str | None]] = []
 
     def __enter__(self):
-        self.orig = consensus.chat
-        consensus.chat = self.chat
+        self.orig = llm_consensus.chat
+        llm_consensus.chat = self.chat
         return self
 
     def __exit__(self, *exc):
-        consensus.chat = self.orig
+        llm_consensus.chat = self.orig
         return False
 
     def chat(self, project_dir, cfg, job, prompt, json_schema=None,
@@ -711,7 +712,7 @@ def faith_chat(prompts: list[str]):
     """The provider seam, stubbed for the two jobs this chain uses. The
     `reviewer` call is the FAITH gate's own and the `verify` call is the
     investigation's, so routing on job exercises the real wiring between them
-    -- nothing between run_chapter and consensus.chat is replaced. The verify
+    -- nothing between run_chapter and llm.consensus.chat is replaced. The verify
     prompt is captured rather than its return value inspected, because the
     prompt is what proves the chapter's own evidence was sent."""
     def chat(project_dir, cfg, job, prompt, json_schema=None, max_tokens=None,
@@ -751,8 +752,8 @@ def case_faith_investigation_runs_end_to_end() -> None:
         proj = make_pipeline_project(Path(td))
         cfg = config.load_config(proj)
         prompts: list[str] = []
-        orig = consensus.chat
-        consensus.chat = faith_chat(prompts)
+        orig = llm_consensus.chat
+        llm_consensus.chat = faith_chat(prompts)
         outcome = None
         exc: Exception | None = None
         buf = io.StringIO()
@@ -764,7 +765,7 @@ def case_faith_investigation_runs_end_to_end() -> None:
         except Exception as caught:
             exc = caught
         finally:
-            consensus.chat = orig
+            llm_consensus.chat = orig
         out = buf.getvalue()
 
         check("14a chain: the chapter ran and FAITH rejected it",
@@ -811,15 +812,15 @@ def case_faith_investigation_runs_end_to_end() -> None:
 
         proj = make_pipeline_project(Path(td) / "off")
         prompts_off: list[str] = []
-        orig = consensus.chat
-        consensus.chat = faith_chat(prompts_off)
+        orig = llm_consensus.chat
+        llm_consensus.chat = faith_chat(prompts_off)
         buf = io.StringIO()
         logger._run_path = None
         try:
             with contextlib.redirect_stdout(buf):
                 pipeline.run_chapter(proj, CHAPTER, cfg, verify_on_faith=False)
         finally:
-            consensus.chat = orig
+            llm_consensus.chat = orig
         check("14l chain: --no-verify reaches no model on this path",
               prompts_off == [], f"prompts={len(prompts_off)}")
         check("14m chain: the suppressed run wrote no investigation event",

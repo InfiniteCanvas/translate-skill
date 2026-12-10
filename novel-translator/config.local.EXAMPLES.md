@@ -148,7 +148,8 @@ Two consequences worth knowing:
   `max_attempts` bounds retries.
 
 MiniMax inlines its reasoning as `<think>…</think>` inside `content` when
-thinking is on. `lib/client.py` strips a leading think block before the
+thinking is on. The llm chat backends (`lib/llm/openai_backend.py` and
+`lib/llm/anthropic_backend.py`) strip a leading think block before the
 empty-content check, so this never reaches the translated chapter — verified
 by translating a chapter end-to-end with the output checked for tags.
 
@@ -180,7 +181,7 @@ appears here.
 **The provider-block `thinking` field does NOT control hosted-model
 reasoning.** It maps to sglang's `chat_template_kwargs.enable_thinking`,
 which both hosted APIs ignore. `PROVIDER_DEFAULTS` sets it for every job and
-`client.chat` sends it whenever the key is non-`null`, so every request
+`llm.core.chat` sends it whenever the key is non-`null`, so every request
 carries `chat_template_kwargs` regardless of the overlay. That is harmless —
 both APIs ignore unknown body fields — but it is inert for hosted reasoning,
 which is controlled by different parameters. The provider-block `thinking:
@@ -269,7 +270,7 @@ alongside `"max_tokens": 128000`, and it is worth knowing why, because the two
 keys look redundant and are not.
 
 The consensus merge is the one call the pipeline sends past a block's own
-`max_tokens` — `consensus.chat` raises it to `max(task cap, block cap)`, so an
+`max_tokens` — `llm.consensus.chat` raises it to `max(task cap, block cap)`, so an
 arbitrator set to 65536 can still merge two 256,000-token chapters. That is a
 floor on what the block *wants*.
 
@@ -321,7 +322,8 @@ MiniMax-only example file uses that instead.
 M3 also fails differently: with `reasoning_split` unset it inlines thinking
 into `content` as `<think>…</think>`, so the budget is consumed by a think
 block that sits in the answer text rather than in a separate field.
-`lib/client.py` strips a leading think block before the empty-content check,
+The llm chat backends (`lib/llm/`) strip a leading think block before the
+empty-content check,
 so this never reaches the translated chapter — verified by translating a
 chapter end-to-end with the output checked for tags.
 
@@ -332,7 +334,7 @@ when you want deep thinking**; use M3 when you want a reliable direct answer.
 
 A reasoning model that exhausts its budget returns `finish_reason: "length"`
 with `content` **absent** — not empty — and `reasoning_content` as the only
-populated field. `lib/client.py` reads it with `.get()` so that shape reaches
+populated field. `lib/llm/openai_backend.py` reads it with `getattr` so that shape reaches
 the empty-content diagnostic, which names the real cause:
 
 ```
@@ -371,7 +373,7 @@ So: spend Z.AI credits on judgment, spend MiniMax's pool on volume.
 
 Fan-out is **per job, not translator-only**: any job whose array carries two
 or more blocks runs both models in parallel and merges them through an
-arbitrator (`consensus.py` `chat()` is what every job call routes
+arbitrator (`lib/llm/consensus.py` `chat()` is what every job call routes
 through). So each fan-out job costs 3 calls — 2 candidates plus 1 synthesis —
 and the synthesis runs on that job's arbitrator: `providers.consensus_<job>`
 where one is authored, otherwise `providers.consensus` (the table's

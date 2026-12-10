@@ -60,7 +60,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from lib import assemble, autobuild, balance, characters, client, config, consensus, findings, glossary, project, story, styles, tn, vcs
+from lib import assemble, autobuild, balance, characters, config, findings, glossary, project, story, styles, tn, vcs
+from lib.llm import consensus, errors as llm_errors, extract as llm_extract
 from lib.logs import logger
 from lib.errors import PipelineError as _PipelineError
 
@@ -808,7 +809,7 @@ def _apply_glossary_proposal(
     )
     resp = _chat(project_dir, cfg, "glossary", prompt, json_schema=MERGE_SCHEMA,
                  chapter=chapter)
-    merged = client.extract_json(resp)
+    merged = llm_extract.extract_json(resp)
     if not isinstance(merged, dict):
         raise ValueError("merge response is not a JSON object")
 
@@ -962,7 +963,7 @@ def expand_glossary_terms(
     )
     resp = _chat(project_dir, cfg, "glossary", prompt,
                  json_schema=TERMS_SCHEMA, chapter=file)
-    data = client.extract_json(resp)
+    data = llm_extract.extract_json(resp)
     raw_terms = data.get("terms") if isinstance(data, dict) else None
     if not isinstance(raw_terms, list):
         raise ValueError("expected a 'terms' array")
@@ -1073,7 +1074,7 @@ def _cleanup_drift_signals(project_dir: Path, cfg: dict, tpl: str,
         prompt = fill(tpl, ctx, "glossary_cleanup.md")
         resp = _chat(project_dir, cfg, "glossary", prompt, json_schema=CLEANUP_SCHEMA,
                      chapter=chapter)
-        data = client.extract_json(resp)
+        data = llm_extract.extract_json(resp)
         decisions = data.get("decisions") if isinstance(data, dict) else None
         if not isinstance(decisions, list):
             raise ValueError("expected a 'decisions' array")
@@ -1100,7 +1101,7 @@ def _cleanup_drift_signals(project_dir: Path, cfg: dict, tpl: str,
             "retirements": retirements,
             "kept_sources": [s["source"] for s in signals],
         }
-    except (client.LLMFatal, client.LLMExhausted):
+    except (llm_errors.LLMFatal, llm_errors.LLMExhausted):
         raise
     except Exception as exc:
         logger.log_event(project_dir, {
@@ -1158,7 +1159,7 @@ def _escalated_cap(pack_cap: int, provider_max: int, wire_cap: int) -> int:
 
     Three inputs, because the pipeline now keeps two caps apart:
     `pack_cap` sizes chunks, `wire_cap` is the ceiling handed to _chat (which
-    client.chat lowers per block), and `provider_max` is the tightest block's
+    llm.core.chat lowers per block), and `provider_max` is the tightest block's
     own limit.
 
     The retry must never go BELOW the first attempt's cap -- retrying a
@@ -1257,7 +1258,7 @@ def _pack_chunks(source_lines: list[str], pack_cap: int, escalated: int,
 
     `pack_cap` and `wire_cap` are deliberately separate arguments: `pack_cap`
     is the SIZING budget, while the third tuple element -- the cap actually
-    sent -- comes from `wire_cap`, the shared ceiling that client.chat then
+    sent -- comes from `wire_cap`, the shared ceiling that llm.core.chat then
     lowers per block. Collapsing them into one number is what let a chapter
     be packed for 256k and sent to a provider that can only return 128k.
 
@@ -1360,7 +1361,7 @@ def _patch_output_estimate(src_lines: list[str], targets: list[int]) -> int:
 
 def _patch_max_tokens(cfg: dict) -> int:
     """The PATCH call's max_tokens: the cap TRANSLATE sends for a single-part
-    chapter -- the wire cap, translate_max_output_tokens, which client.chat
+    chapter -- the wire cap, translate_max_output_tokens, which llm.core.chat
     then lowers per block. Never sized down from the targets' estimate."""
     return int(_cfg_value(cfg, "translate_max_output_tokens"))
 
@@ -1568,8 +1569,8 @@ def _check_patch_response(resp: str, src_lines: list[str],
     empty t for a non-empty source line), "unchanged" (no target's text
     differs from the current line)."""
     try:
-        data = client.extract_json(resp)
-    except client.LLMError as exc:
+        data = llm_extract.extract_json(resp)
+    except llm_errors.LLMError as exc:
         return None, "malformed", str(exc)
     got = data.get("lines") if isinstance(data, dict) else None
     if not isinstance(got, list) or not all(
@@ -1647,16 +1648,16 @@ def _chat(project_dir: Path, cfg: dict, job: str, prompt: str,
           max_tokens: int | None = None,
           chapter: str | None = None,
           arbitration: str | None = None) -> str:
-    """client.chat with per-project trace logging of the full exchange,
+    """llm.core.chat with per-project trace logging of the full exchange,
     fanned out over the job's provider blocks and merged by the consensus
-    provider when there is more than one -- consensus.chat owns the trace
+    provider when there is more than one -- llm.consensus.chat owns the trace
     logging and the fan-out.
 
     `chapter` is the chapter's file stem (or None); it is threaded explicitly
     so the exchange lands in that chapter's tier-2 bucket. `arbitration`,
     when given, names the consensus_<arbitration>.md prompt that merges the
     candidates instead of consensus_<job>.md; it is passed on only when set,
-    so every other call reaches consensus.chat exactly as before."""
+    so every other call reaches llm.consensus.chat exactly as before."""
     extra: dict[str, Any] = {}
     if arbitration is not None:
         extra["arbitration"] = arbitration
@@ -1744,7 +1745,7 @@ def _investigate_glossary_rejection(project_dir: Path, cfg: dict, g: dict,
 
     A model failure is reported and swallowed. The FAITH verdict that
     triggered this is already recorded, and losing the chapter's diagnostic
-    must not turn into losing the chapter -- client.LLMFatal still propagates,
+    must not turn into losing the chapter -- llm.errors.LLMFatal still propagates,
     because a provider that will never answer is not a one-batch problem.
     """
     if not enabled:
@@ -1753,7 +1754,7 @@ def _investigate_glossary_rejection(project_dir: Path, cfg: dict, g: dict,
     try:
         result = verify_mod.investigate_faith(
             project_dir, cfg, g, file, source_lines, lines)
-    except (client.LLMFatal, client.LLMExhausted):
+    except (llm_errors.LLMFatal, llm_errors.LLMExhausted):
         raise
     except Exception as exc:
         print(f"{tag} [warn] glossary investigation skipped: "
@@ -2395,8 +2396,8 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                         )
                         parse_note = ""
                         try:
-                            data = client.extract_json(resp)
-                        except client.LLMError as exc:
+                            data = llm_extract.extract_json(resp)
+                        except llm_errors.LLMError as exc:
                             data = None
                             parse_note = f" ({exc}; raw response starts: {resp[:120]!r})"
                         got = data.get("lines") if isinstance(data, dict) else None
@@ -2599,7 +2600,7 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                               json_schema=(VERDICT_SCHEMA if faith_anchored
                                            else LEGACY_VERDICT_SCHEMA),
                               chapter=file)
-                data = client.extract_json(resp)
+                data = llm_extract.extract_json(resp)
                 verdict = data.get("verdict") if isinstance(data, dict) else None
                 reasons = data.get("reasons") if isinstance(data, dict) else None
                 issues = (data.get("issues")
@@ -2853,7 +2854,7 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                     resp = _chat(project_dir, cfg, "characters", prompt,
                                  json_schema=CHARACTER_UPDATE_SCHEMA,
                                  chapter=file, arbitration="characters")
-                    resp_data = client.extract_json(resp)
+                    resp_data = llm_extract.extract_json(resp)
                     updates = resp_data.get("updates") if isinstance(resp_data, dict) else None
                     if not isinstance(updates, list):
                         raise ValueError("expected an 'updates' array")
@@ -2863,7 +2864,7 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                         print(f"{tag} [warn] skipped character update: {reason}")
                     log_result("character_update", proposed=len(updates),
                                applied=sorted(modified), skipped=skipped)
-                except client.LLMFatal:
+                except llm_errors.LLMFatal:
                     raise
                 except Exception as exc:
                     print(f"{tag} [warn] character extraction failed - continuing: "
@@ -2901,7 +2902,7 @@ def _run_chapter(project_dir: Path, file: str, cfg: dict, force: bool,
                 )
                 resp = _chat(project_dir, cfg, "annotator", prompt,
                               json_schema=NOTES_SCHEMA, chapter=file)
-                data = client.extract_json(resp)
+                data = llm_extract.extract_json(resp)
                 raw_notes = data.get("notes") if isinstance(data, dict) else None
                 if not isinstance(raw_notes, list):
                     raise ValueError("expected a 'notes' array")
@@ -3047,7 +3048,7 @@ def run_range(project_dir: Path, files: list[str], cfg: dict, force: bool = Fals
                     prepare(file)
                 outcome = run_chapter(project_dir, file, cfg, force=force,
                                      verify_on_faith=verify_on_faith)
-            except (PipelineError, client.LLMFatal):
+            except (PipelineError, llm_errors.LLMFatal):
                 raise
             except Exception as exc:
                 reason = str(exc).strip() or type(exc).__name__

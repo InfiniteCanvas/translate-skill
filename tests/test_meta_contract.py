@@ -19,7 +19,7 @@ What is pinned here (the clauses the P1 static lenses found unasserted):
   * the usage dict carries exactly the OpenAI-shaped keys logger._count
     reads, and _count actually counts them, for BOTH protocols.
 
-Hermetic: client._openai_client / client._anthropic_client are swapped for
+Hermetic: openai_backend._openai_client / anthropic_backend._anthropic_client are swapped for
 stubs answering from scripted queues of real SDK-shaped results and real
 SDK exception instances. No network, restore in finally.
 
@@ -42,7 +42,7 @@ import anthropic
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client
+from lib.llm import anthropic_backend, core as llm_core, errors as llm_errors, openai_backend, retry as llm_retry
 from lib.logs import logger
 
 PASSED = 0
@@ -123,33 +123,33 @@ class StubAnthropic:
 @contextmanager
 def scripted_openai(script: list):
     log = StubOpenAI(script)
-    orig = client._openai_client
-    client._openai_client = lambda cfg: log
+    orig = openai_backend._openai_client
+    openai_backend._openai_client = lambda cfg: log
     try:
         yield
     finally:
-        client._openai_client = orig
+        openai_backend._openai_client = orig
 
 
 @contextmanager
 def scripted_anthropic(script: list):
     log = StubAnthropic(script)
-    orig = client._anthropic_client
-    client._anthropic_client = lambda cfg: log
+    orig = anthropic_backend._anthropic_client
+    anthropic_backend._anthropic_client = lambda cfg: log
     try:
         yield
     finally:
-        client._anthropic_client = orig
+        anthropic_backend._anthropic_client = orig
 
 
 @contextmanager
 def no_backoff():
-    orig = client._DEFAULT_RETRY
-    client._DEFAULT_RETRY = {**orig, "backoff_seconds": [0, 0, 0], "jitter": 0}
+    orig = llm_retry._DEFAULT_RETRY
+    llm_retry._DEFAULT_RETRY = {**orig, "backoff_seconds": [0, 0, 0], "jitter": 0}
     try:
         yield
     finally:
-        client._DEFAULT_RETRY = orig
+        llm_retry._DEFAULT_RETRY = orig
 
 
 def openai_ok(content="ok", usage: dict | None = None):
@@ -190,27 +190,27 @@ def _paths():
         ("fatal code", OPENAI_BLOCK,
          [openai_status(400, '{"error": {"code": "1214"}}',
                         body={"code": "1214"})],
-         client.LLMFatal),
+         llm_errors.LLMFatal),
         ("exhausted ladder", OPENAI_BLOCK,
-         [(503, "down")] * 4, client.LLMExhausted),
+         [(503, "down")] * 4, llm_errors.LLMExhausted),
         ("malformed payload", OPENAI_BLOCK,
-         [SimpleNamespace(id="x")], client.LLMError),
+         [SimpleNamespace(id="x")], llm_errors.LLMError),
         ("anthropic success", ANTHROPIC_BLOCK, [anthropic_ok()], None),
         ("anthropic retry success", ANTHROPIC_BLOCK,
          [(429, "slow down"), anthropic_ok()], None),
         ("anthropic guided fallback", ANTHROPIC_BLOCK,
          [(400, "output_config is not supported here"), anthropic_ok()], None),
         ("anthropic other-4xx", ANTHROPIC_BLOCK,
-         [(403, "forbidden")], client.LLMError),
+         [(403, "forbidden")], llm_errors.LLMError),
         ("anthropic exhausted ladder", ANTHROPIC_BLOCK,
-         [(503, "down")] * 4, client.LLMExhausted),
+         [(503, "down")] * 4, llm_errors.LLMExhausted),
         ("anthropic empty content", ANTHROPIC_BLOCK,
          [anthropic_ok(text="", blocks=[SimpleNamespace(type="thinking"),
                                         SimpleNamespace(type="text", text="")])],
-         client.LLMError),
+         llm_errors.LLMError),
         ("anthropic connection ladder", ANTHROPIC_BLOCK,
          [anthropic.APIConnectionError(request=httpx2.Request(
-             "POST", "http://meta.test/v1/messages"))] * 4, client.LLMExhausted),
+             "POST", "http://meta.test/v1/messages"))] * 4, llm_errors.LLMExhausted),
     ]
 
 
@@ -224,7 +224,7 @@ def case_pairing_and_one_response_per_path() -> None:
         with seam(script):
             with no_backoff():
                 try:
-                    client.chat(block, "hi", json_schema=SCHEMA, meta_hook=metas.append)
+                    llm_core.chat(block, "hi", json_schema=SCHEMA, meta_hook=metas.append)
                 except Exception as caught:
                     exc = caught
         events = [m["event"] for m in metas]
@@ -275,7 +275,7 @@ def case_retry_metas_announce_the_ladder() -> None:
         with seam(script):
             with no_backoff():
                 try:
-                    client.chat(block, "hi", json_schema=SCHEMA,
+                    llm_core.chat(block, "hi", json_schema=SCHEMA,
                                 meta_hook=metas.append)
                 except Exception:
                     pass
@@ -304,7 +304,7 @@ def case_metas_serialize_and_usage_counts() -> None:
     ]:
         metas: list[dict] = []
         with context(script):
-            client.chat(block, "hi", meta_hook=metas.append)
+            llm_core.chat(block, "hi", meta_hook=metas.append)
         response_meta = metas[-1]
         serializable = None
         try:
@@ -332,7 +332,7 @@ def case_metas_serialize_and_usage_counts() -> None:
 
     metas: list[dict] = []
     with scripted_anthropic([anthropic_ok()]):
-        client.chat(ANTHROPIC_BLOCK, "hi", meta_hook=metas.append)
+        llm_core.chat(ANTHROPIC_BLOCK, "hi", meta_hook=metas.append)
     usage = metas[-1]["usage"]
     check("anthropic: the meta's usage is normalized (no input_tokens key left)",
           "input_tokens" not in usage and "output_tokens" not in usage

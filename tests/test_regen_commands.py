@@ -10,7 +10,7 @@
   * `recap --chapters` rebuilds story_state.json entries from translated/ and
     anchors each on the nearest earlier recap.
 
-Both drive the real CLI command functions with only consensus.chat stubbed.
+Both drive the real CLI command functions with only llm.consensus.chat stubbed.
 
     uv run tests/test_regen_commands.py
 """
@@ -29,7 +29,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 import translate
-from lib import consensus
+from lib.llm import consensus as llm_consensus
 
 PASSED = 0
 FAILED: list[str] = []
@@ -77,7 +77,7 @@ def make_project(td: str, chapters: int = 1, *,
 
 
 def stub_consensus(payload: dict, sinks: list[str] | None = None):
-    orig = consensus.chat
+    orig = llm_consensus.chat
 
     def fake(project_dir, cfg, job, prompt, json_schema=None,
              max_tokens=None, chapter=None):
@@ -85,7 +85,7 @@ def stub_consensus(payload: dict, sinks: list[str] | None = None):
             sinks.append(prompt)
         return json.dumps(payload, ensure_ascii=False)
 
-    consensus.chat = fake
+    llm_consensus.chat = fake
     return orig
 
 
@@ -100,7 +100,7 @@ def case_recap_regenerates_entries() -> None:
                 code = translate.cmd_recap(
                     argparse.Namespace(chapters="1-2"), root)
         finally:
-            consensus.chat = orig
+            llm_consensus.chat = orig
         state = json.loads((root / "story_state.json").read_text(encoding="utf-8"))
         check("recap: exits 0", code == 0, f"code={code}")
         check("recap: both entries written",
@@ -121,7 +121,7 @@ def case_recap_regenerates_entries() -> None:
                 code = translate.cmd_recap(
                     argparse.Namespace(chapters="2"), root)
         finally:
-            consensus.chat = orig
+            llm_consensus.chat = orig
         check("recap: an untranslated chapter is a skip, not a failure",
               code == 1, f"code={code}")
 
@@ -141,7 +141,7 @@ def case_glossary_expand_merges_terms() -> None:
                 code = translate.cmd_glossary_expand(
                     argparse.Namespace(chapters="1"), root)
         finally:
-            consensus.chat = orig
+            llm_consensus.chat = orig
         glossary = json.loads((root / "glossary.json").read_text(encoding="utf-8"))
         sources = [term.get("source") for term in glossary.get("terms", [])]
         check("glossary expand: exits 0", code == 0, f"code={code}")

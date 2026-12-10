@@ -14,8 +14,9 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import (assemble, balance, client, config, consensus, glossary,
+from lib import (assemble, balance, config, glossary,
                   pipeline, project, verify)
+from lib.llm import consensus as llm_consensus, core as llm_core
 import translate
 
 PASSED = 0
@@ -200,7 +201,7 @@ def make_project(root: Path, chapters: list[tuple[str, str, str]], *,
 
 
 class Stub:
-    """Swaps consensus.chat, so no provider is contacted and every call is
+    """Swaps llm.consensus.chat, so no provider is contacted and every call is
     recorded as (job, chapter). This is the RIGHT level for testing what the
     module does with a RESPONSE -- see PromptCapture for what it sends."""
 
@@ -209,12 +210,12 @@ class Stub:
         self.calls: list[tuple[str, str | None]] = []
 
     def __enter__(self):
-        self.orig = consensus.chat
-        consensus.chat = self.chat
+        self.orig = llm_consensus.chat
+        llm_consensus.chat = self.chat
         return self
 
     def __exit__(self, *exc):
-        consensus.chat = self.orig
+        llm_consensus.chat = self.orig
         return False
 
     def chat(self, project_dir, cfg, job, prompt, json_schema=None,
@@ -224,13 +225,13 @@ class Stub:
 
 
 class PromptCapture:
-    """Swaps client.chat -- the boundary the prompt actually crosses to reach a
+    """Swaps llm.core.chat -- the boundary the prompt actually crosses to reach a
     provider -- and records the exact prompt text.
 
-    Deliberately NOT consensus.chat: the whole point of these cases is that the
-    real consensus.chat, the real shipped template and the real fill() all run,
+    Deliberately NOT llm.consensus.chat: the whole point of these cases is that
+    the real llm.consensus.chat, the real shipped template and the real fill() all run,
     so what lands in `prompts` is what a model would have been told. A suite that
-    stubs consensus.chat and asserts on the RESPONSE path cannot tell a template
+    stubs llm.consensus.chat and asserts on the RESPONSE path cannot tell a template
     carrying its data from one carrying none at all, which is exactly how a
     zero-placeholder rubric shipped green.
 
@@ -242,12 +243,12 @@ class PromptCapture:
         self.prompts: list[str] = []
 
     def __enter__(self):
-        self.orig = client.chat
-        client.chat = self.chat
+        self.orig = llm_core.chat
+        llm_core.chat = self.chat
         return self
 
     def __exit__(self, *exc):
-        client.chat = self.orig
+        llm_core.chat = self.orig
         return False
 
     def chat(self, block, prompt, **kwargs):
@@ -385,7 +386,7 @@ def case_the_prompt_actually_carries_its_data() -> None:
     Filling the shipped template is not enough on its own -- a template that
     declares no {{...}} placeholder fills to itself, unchanged, and every
     response-shaped assertion downstream still passes. So these cases run the
-    whole command and read the prompt that crossed to client.chat."""
+    whole command and read the prompt that crossed to llm.core.chat."""
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), [
             ("CHAPTER_0001.md", DRIFT_SOURCE, DRIFT_TRANSLATION),
@@ -440,7 +441,7 @@ def case_a_real_prompt_carries_its_data_with_nothing_stubbed() -> None:
     D3a's stage 2 went out as a complete no-op -- a prompt with no {{}} in it,
     2,466 characters of static rubric -- and the gate was green because the
     provider call was stubbed out of the case. Nothing here stubs anything:
-    consensus.chat, client.chat and fill all run for real, so what is asserted
+    llm.consensus.chat, llm.core.chat and fill all run for real, so what is asserted
     is the text a model would have been sent.
 
     Every one of the six keys is load-bearing rather than three of them: the
@@ -1065,21 +1066,21 @@ def case_job_and_template_coupling() -> None:
     check("i4 consensus_verify.md ships AND its current sha256 is recorded in "
           ".history.json, which is what the template-assets suite asserts",
           digest in pipeline._shipped_revisions(name), f"digest={digest}")
-    check("i5 it carries both placeholders consensus.chat fills",
+    check("i5 it carries both placeholders llm.consensus.chat fills",
           "{{task_prompt}}" in text and "{{candidates_section}}" in text, "")
     for job in config.CONSENSUS_JOBS:
         ctext = (shipped / f"consensus_{job}.md").read_text(encoding="utf-8")
         ph = set(pipeline._KEY_RE.findall(ctext))
         check(f"i5-{job} every arbitrator carries EXACTLY the two placeholders "
-              "consensus.chat fills (a third raises inside the merge)",
+              "llm.consensus.chat fills (a third raises inside the merge)",
               ph == {"task_prompt", "candidates_section"}, f"got={sorted(ph)}")
     with tempfile.TemporaryDirectory() as td:
-        _text, resolved_name = consensus._resolve_template(Path(td), "verify")
+        _text, resolved_name = llm_consensus._resolve_template(Path(td), "verify")
         check("i6 a verify fan-out resolves consensus_verify.md, not the "
               "general arbitration wording",
               resolved_name == name, f"got={resolved_name}")
         for job in config.CONSENSUS_JOBS:
-            _t, resolved = consensus._resolve_template(Path(td), job)
+            _t, resolved = llm_consensus._resolve_template(Path(td), job)
             check(f"i7 every fan-out job resolves its own template ({job})",
                   resolved == f"consensus_{job}.md", f"got={resolved}")
     reviewer = (shipped / "consensus_reviewer.md").read_text(encoding="utf-8")

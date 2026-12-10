@@ -64,7 +64,8 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import translate
-from lib import client, pipeline
+from lib import pipeline
+from lib.llm import errors as llm_errors
 
 PASSED = 0
 FAILED: list[str] = []
@@ -316,10 +317,10 @@ def case_7_provider_failure_arms() -> None:
       * LLMError  -- every retry was spent.
     """
     for name, exc, expect in [
-        ("7a LLMFatal", client.LLMFatal("HTTP 400 from x: provider code 1210 "
+        ("7a LLMFatal", llm_errors.LLMFatal("HTTP 400 from x: provider code 1210 "
                                         "(irrecoverable - retrying cannot help)"),
          "retrying cannot help"),
-        ("7b LLMError", client.LLMError("HTTP 503 from x after 4 attempts: nope"),
+        ("7b LLMError", llm_errors.LLMError("HTTP 503 from x after 4 attempts: nope"),
          "after 4 attempts"),
     ]:
         orig = translate.cmd_status
@@ -345,7 +346,7 @@ def case_8_llmfatal_is_never_absorbed_by_a_stage_guard() -> None:
     exit 1. The stage guards do that for free because LLMFatal is also a
     PipelineError; this asserts the batch loop's own guard is what does it."""
     def _boom(project_dir, file, cfg, force=False, verify_on_faith=True):
-        raise client.LLMFatal("HTTP 429 from x: provider code 1113")
+        raise llm_errors.LLMFatal("HTTP 429 from x: provider code 1113")
 
     orig = pipeline.run_chapter
     pipeline.run_chapter = _boom
@@ -361,7 +362,7 @@ def case_8_llmfatal_is_never_absorbed_by_a_stage_guard() -> None:
                 raised = False
                 try:
                     pipeline.run_range(root, ["CHAPTER_0001.md"], {}, force=False)
-                except client.LLMFatal:
+                except llm_errors.LLMFatal:
                     raised = True
                 except Exception:
                     raised = False
@@ -381,7 +382,7 @@ def case_9_llm_exhausted_arm() -> None:
     The same class must also cross the real stage guard, exactly like
     LLMFatal (it is a PipelineError sibling, not a subclass).
     """
-    exc = client.LLMExhausted("HTTP 429 from x after 4 attempts: slow down",
+    exc = llm_errors.LLMExhausted("HTTP 429 from x after 4 attempts: slow down",
                               retry_after_s=42)
     orig = translate.cmd_status
     translate.cmd_status = _dispatch_raiser(exc)
@@ -399,7 +400,7 @@ def case_9_llm_exhausted_arm() -> None:
 
     def _boom(project_dir, file, cfg, force=False, verify_on_faith=True,
               prepare=None):
-        raise client.LLMExhausted("HTTP 429 after 4 attempts")
+        raise llm_errors.LLMExhausted("HTTP 429 after 4 attempts")
 
     orig_run = pipeline.run_chapter
     pipeline.run_chapter = _boom
@@ -415,7 +416,7 @@ def case_9_llm_exhausted_arm() -> None:
                 raised = False
                 try:
                     pipeline.run_range(root, ["CHAPTER_0001.md"], {}, force=False)
-                except client.LLMExhausted:
+                except llm_errors.LLMExhausted:
                     raised = True
                 except Exception:
                     raised = False

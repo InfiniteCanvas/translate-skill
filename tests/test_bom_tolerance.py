@@ -83,6 +83,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import translate
 from lib import config, fix, glossary, pipeline, profile, project, styles, tn
+from lib.llm import core as llm_core
 
 PASSED = 0
 FAILED: list[str] = []
@@ -330,10 +331,10 @@ def case_5_pipeline_template_bom() -> None:
 
 def case_6_profile_template_bom() -> None:
     """profile.generate_profile fills the project's BOM'd style_profile.md
-    copy without leaking the BOM into the prompt. lib.client.chat is
-    stubbed via profile.client (the call site does a module-attribute
-    lookup) with orig/restore in try/finally -- the same harness as the
-    glossary-review suites. log_llm is False in the fixture config, so the
+    copy without leaking the BOM into the prompt. llm.core.chat is
+    stubbed directly on the lib.llm.core module (the call site resolves
+    core.chat at call time) with orig/restore in try/finally -- the same
+    harness as the glossary-review suites. log_llm is False in the fixture config, so the
     meta hook never writes a log."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -357,12 +358,12 @@ def case_6_profile_template_bom() -> None:
                                "background": "A cultivation epic."},
                               ensure_ascii=False)
 
-        orig = profile.client.chat
-        profile.client.chat = fake_chat
+        orig = llm_core.chat
+        llm_core.chat = fake_chat
         try:
             result, out, exc = capture(profile.generate_profile, root, cfg, 1, 1000)
         finally:
-            profile.client.chat = orig
+            llm_core.chat = orig
         check("6a profile: BOM'd style_profile.md fills with no \\ufeff in the prompt",
               exc is None and len(prompts) == 1
               and "\ufeff" not in prompts[0]

@@ -40,7 +40,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client, config, consensus, story, tn_recheck
+from lib import config, story, tn_recheck
+from lib.llm import consensus as llm_consensus, core as llm_core
 from lib.logs import logger
 
 PASSED = 0
@@ -98,7 +99,7 @@ def chapter_dir(root: Path, stem: str) -> Path:
 
 def reset() -> None:
     logger._run_path = None
-    consensus._ANNOUNCED.clear()
+    llm_consensus._ANNOUNCED.clear()
 
 
 def block(name: str = "m1") -> dict:
@@ -107,8 +108,8 @@ def block(name: str = "m1") -> dict:
 
 
 def stub_chat(bodies: dict | None = None):
-    """Install a client.chat stand-in that fires the two meta_hook events
-    with the real client's payload shapes.
+    """Install an llm.core.chat stand-in that fires the two meta_hook events
+    with the real chat's payload shapes.
 
     The default body carries a key for every template the pipeline drives,
     so a test can exercise attribution without each one pinning the JSON
@@ -152,7 +153,7 @@ def case_1_routing_table() -> None:
     """Each event name routes to exactly one tier, and an unknown name
     defaults to tier 1 rather than leaking model text into a chapter file."""
     check("1a routing: the tier-2 set is exactly the five model-IO names",
-          set(consensus and logger.TIER_2_EVENTS) == set(TIER_2),
+          set(llm_consensus and logger.TIER_2_EVENTS) == set(TIER_2),
           f"{sorted(logger.TIER_2_EVENTS)}")
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -193,18 +194,18 @@ def case_2_project_bucket() -> None:
 
 
 def case_3_chapter_threading() -> None:
-    """consensus.chat threads `chapter` into the trace hook, so the model
+    """llm.consensus.chat threads `chapter` into the trace hook, so the model
     exchange lands in that chapter's tier-2 bucket."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         reset()
-        client.chat = stub_chat()
+        llm_core.chat = stub_chat()
         try:
-            consensus.chat(root, one_block_cfg(), "translator", "P1",
+            llm_consensus.chat(root, one_block_cfg(), "translator", "P1",
                            chapter="CHAPTER_0007.md")
-            consensus.chat(root, one_block_cfg(), "translator", "P2")
+            llm_consensus.chat(root, one_block_cfg(), "translator", "P2")
         finally:
-            client.chat = _REAL_CHAT
+            llm_core.chat = _REAL_CHAT
         seven = events(chapter_dir(root, "CHAPTER_0007"))
         project_bucket = events(root / "logs" / "project")
         timeline = events(root / "logs")
@@ -234,12 +235,12 @@ def case_4_fanout_binding() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         reset()
-        client.chat = stub_chat()
+        llm_core.chat = stub_chat()
         try:
-            consensus.chat(root, two_block_cfg(), "translator", "P",
+            llm_consensus.chat(root, two_block_cfg(), "translator", "P",
                            chapter="CHAPTER_0042.md")
         finally:
-            client.chat = _REAL_CHAT
+            llm_core.chat = _REAL_CHAT
         calls = [e for e in events(root / "logs") if e["event"] == "llm_call"]
         candidates = sorted(e.get("candidate") for e in calls
                             if e.get("candidate") is not None)
@@ -265,11 +266,11 @@ def case_5_recap_attribution() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         reset()
-        client.chat = stub_chat()
+        llm_core.chat = stub_chat()
         try:
             story._default_chat(root, one_block_cfg(), "CHAPTER_0006.md")("R")
         finally:
-            client.chat = _REAL_CHAT
+            llm_core.chat = _REAL_CHAT
         six = events(chapter_dir(root, "CHAPTER_0006"))
         check("5a recap: the predecessor's tier-2 file holds the backfill call",
               [e["event"] for e in six] == ["llm_request", "llm_response"],
@@ -288,12 +289,12 @@ def case_6_tn_recheck_binding() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         reset()
-        client.chat = stub_chat()
+        llm_core.chat = stub_chat()
         try:
             for stem in ("CHAPTER_0001.md", "CHAPTER_0002.md"):
                 tn_recheck.make_chat(root, one_block_cfg(), stem)("P")
         finally:
-            client.chat = _REAL_CHAT
+            llm_core.chat = _REAL_CHAT
         one = events(chapter_dir(root, "CHAPTER_0001"))
         two = events(chapter_dir(root, "CHAPTER_0002"))
         check("6a tn: each chapter's exchange landed in its own bucket",
@@ -316,12 +317,12 @@ def case_7_log_llm_gate() -> None:
         root = Path(td)
         write_cfg(root, log_llm=False)
         reset()
-        client.chat = stub_chat()
+        llm_core.chat = stub_chat()
         try:
-            consensus.chat(root, one_block_cfg(), "translator", "P",
+            llm_consensus.chat(root, one_block_cfg(), "translator", "P",
                            chapter="CHAPTER_0001.md")
         finally:
-            client.chat = _REAL_CHAT
+            llm_core.chat = _REAL_CHAT
         logger.log_event(root, {"event": "llm_retry", "chapter": "CHAPTER_0001",
                                 "attempt": 1, "kind": "status",
                                 "error": "HTTP 503", "backoff_s": 2})
@@ -358,12 +359,12 @@ def case_8_prompt_bodies_gate() -> None:
         root = Path(td)
         write_cfg(root, log_prompt_bodies=False)
         reset()
-        client.chat = stub_chat({"P": "0123456789"})
+        llm_core.chat = stub_chat({"P": "0123456789"})
         try:
-            consensus.chat(root, one_block_cfg(), "translator", "P",
+            llm_consensus.chat(root, one_block_cfg(), "translator", "P",
                            chapter="CHAPTER_0001.md")
         finally:
-            client.chat = _REAL_CHAT
+            llm_core.chat = _REAL_CHAT
         lines = events(chapter_dir(root, "CHAPTER_0001"))
         req = next(e for e in lines if e["event"] == "llm_request")
         resp = next(e for e in lines if e["event"] == "llm_response")
@@ -390,12 +391,12 @@ def case_9_orchestration_gate() -> None:
         root = Path(td)
         write_cfg(root, log_orchestration=False)
         reset()
-        client.chat = stub_chat()
+        llm_core.chat = stub_chat()
         try:
-            consensus.chat(root, one_block_cfg(), "translator", "P",
+            llm_consensus.chat(root, one_block_cfg(), "translator", "P",
                            chapter="CHAPTER_0001.md")
         finally:
-            client.chat = _REAL_CHAT
+            llm_core.chat = _REAL_CHAT
         check("9a orchestration: no tier-1 run file exists",
               not list((root / "logs").glob("run-*.jsonl")),
               f"{[p.name for p in (root / 'logs').glob('run-*.jsonl')]}")
@@ -426,7 +427,7 @@ def case_10_isolation() -> None:
               and not (b / "logs" / "chapters" / "CHAPTER_0002").exists(), "")
 
 
-_REAL_CHAT = client.chat
+_REAL_CHAT = llm_core.chat
 
 
 def main() -> int:

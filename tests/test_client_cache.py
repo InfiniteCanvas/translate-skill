@@ -15,13 +15,13 @@ import openai
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client
+from lib.llm import core as llm_core, errors as llm_errors, openai_backend, probe as llm_probe, retry as llm_retry
 
 # The ladder cases pin the MECHANISM, not the shipped defaults: use the
 # legacy deterministic 2/4/8 schedule with no jitter so the sleep assertions
 # are exact and no case waits on the product's longer, jittered default
 # backoff. A separate suite covers the default policy and provider hints.
-client._DEFAULT_RETRY = {
+llm_retry._DEFAULT_RETRY = {
     "max_attempts": 4,
     "backoff_seconds": [2, 4, 8],
     "max_wait_seconds": 0,
@@ -77,7 +77,7 @@ def _wire_body(kwargs: dict) -> dict:
 
 
 class StubOpenAI:
-    """client._openai_client stand-in: chat.completions.create(**kwargs)
+    """openai_backend._openai_client stand-in: chat.completions.create(**kwargs)
     records the effective wire body and answers from a scripted queue -- a
     SimpleNamespace/dict payload returns as the 200 completion, a (status,
     text) tuple raises a real APIStatusError, an Exception instance is
@@ -119,19 +119,19 @@ class StubOpenAI:
 
 
 def install(script) -> tuple[StubOpenAI, object]:
-    """Swap client._openai_client for a StubOpenAI with the scripted queue;
+    """Swap openai_backend._openai_client for a StubOpenAI with the scripted queue;
     returns (stub, orig) -- the caller restores orig in finally. The SAME
     stub answers every factory call, so chat() and resolve_model() share
     one log."""
     log = StubOpenAI()
     log.script = list(script)
-    orig = client._openai_client
-    client._openai_client = lambda cfg: log.record_cfg(cfg)
+    orig = openai_backend._openai_client
+    openai_backend._openai_client = lambda cfg: log.record_cfg(cfg)
     return log, orig
 
 
 class SleepLog:
-    """client.time stand-in: real monotonic, sleep() calls recorded (and
+    """openai_backend.time stand-in: real monotonic, sleep() calls recorded (and
     skipped) so backoff paths stay instant and observable."""
 
     def __init__(self):
@@ -145,10 +145,10 @@ class SleepLog:
 
 
 def install_sleep() -> tuple[SleepLog, object]:
-    """Swap client.time for a SleepLog; returns (log, orig)."""
+    """Swap openai_backend.time for a SleepLog; returns (log, orig)."""
     log = SleepLog()
-    orig = client.time
-    client.time = log
+    orig = openai_backend.time
+    openai_backend.time = log
     return log, orig
 
 
@@ -170,11 +170,11 @@ def case_1_same_auth_one_fetch() -> None:
     """Same base + same auth: two resolves share one fetch; the cache entry
     is keyed on the /v1-normalized URL, the exact Authorization value and
     the protocol."""
-    client._MODEL_CACHE.clear()
+    llm_probe._MODEL_CACHE.clear()
     log, orig = install([models(1)])
     try:
-        first = client.resolve_model(BASE, headers=KEY1)
-        second = client.resolve_model(BASE, headers=dict(KEY1))
+        first = llm_probe.resolve_model(BASE, headers=KEY1)
+        second = llm_probe.resolve_model(BASE, headers=dict(KEY1))
         check("1a same auth: both resolves return the fetched id",
               first == "model-1" and second == "model-1",
               f"first={first!r} second={second!r}")
@@ -184,60 +184,60 @@ def case_1_same_auth_one_fetch() -> None:
               log.cfgs[0]["base_url"] == V1,
               f"cfgs={log.cfgs}")
         check("1d same auth: cache keyed on (normalized base, auth value, protocol)",
-              client._MODEL_CACHE.get(
+              llm_probe._MODEL_CACHE.get(
                   (V1, "Bearer key-one", "openai")) == "model-1",
-              f"cache={dict(client._MODEL_CACHE)!r}")
-        again = client.resolve_model(BASE + "/", headers=KEY1)
+              f"cache={dict(llm_probe._MODEL_CACHE)!r}")
+        again = llm_probe.resolve_model(BASE + "/", headers=KEY1)
         check("1e same auth: trailing-slash base shares the cache entry",
               again == "model-1" and len(log.listings) == 1, f"n={len(log.listings)}")
     finally:
-        client._openai_client = orig
+        openai_backend._openai_client = orig
 
 
 def case_2_auth_and_base_dimensions() -> None:
     """Different auth on the same base refetches (each key keeps its own
     model), the anonymous no-header resolution caches separately from both,
     and a different base with the same auth is its own entry too."""
-    client._MODEL_CACHE.clear()
+    llm_probe._MODEL_CACHE.clear()
     log, orig = install([models(1), models(2), models(3), models(4)])
     try:
-        client.resolve_model(BASE, headers=KEY1)
-        m2 = client.resolve_model(BASE, headers=KEY2)
+        llm_probe.resolve_model(BASE, headers=KEY1)
+        m2 = llm_probe.resolve_model(BASE, headers=KEY2)
         check("2a different auth: refetches and returns its own model",
               m2 == "model-2" and len(log.listings) == 2,
               f"m2={m2!r} listings={len(log.listings)}")
         check("2b different auth: two cache entries for the same base",
-              client._MODEL_CACHE.get((V1, "Bearer key-one", "openai")) == "model-1"
-              and client._MODEL_CACHE.get((V1, "Bearer key-two", "openai")) == "model-2",
-              f"cache={dict(client._MODEL_CACHE)!r}")
-        back = client.resolve_model(BASE, headers=KEY1)
+              llm_probe._MODEL_CACHE.get((V1, "Bearer key-one", "openai")) == "model-1"
+              and llm_probe._MODEL_CACHE.get((V1, "Bearer key-two", "openai")) == "model-2",
+              f"cache={dict(llm_probe._MODEL_CACHE)!r}")
+        back = llm_probe.resolve_model(BASE, headers=KEY1)
         check("2c different auth: the first key still resolves from cache",
               back == "model-1" and len(log.listings) == 2, f"back={back!r} n={len(log.listings)}")
 
-        anon = client.resolve_model(BASE)
+        anon = llm_probe.resolve_model(BASE)
         check("2d anonymous: no-header resolution fetches separately",
               anon == "model-3" and len(log.listings) == 3, f"anon={anon!r} n={len(log.listings)}")
         check("2e anonymous: cached under a None auth key",
-              client._MODEL_CACHE.get((V1, None, "openai"))
-              == "model-3", f"cache={dict(client._MODEL_CACHE)!r}")
-        anon2 = client.resolve_model(BASE, headers={})
+              llm_probe._MODEL_CACHE.get((V1, None, "openai"))
+              == "model-3", f"cache={dict(llm_probe._MODEL_CACHE)!r}")
+        anon2 = llm_probe.resolve_model(BASE, headers={})
         check("2f anonymous: an empty headers dict shares the None entry",
               anon2 == "model-3" and len(log.listings) == 3, f"n={len(log.listings)}")
 
-        other = client.resolve_model("http://other.local:9999/v1", headers=KEY1)
+        other = llm_probe.resolve_model("http://other.local:9999/v1", headers=KEY1)
         check("2g different base: same auth is its own cache entry",
               other == "model-4" and len(log.listings) == 4
-              and client._MODEL_CACHE.get(("http://other.local:9999/v1",
+              and llm_probe._MODEL_CACHE.get(("http://other.local:9999/v1",
                                            "Bearer key-one", "openai")) == "model-4",
               f"other={other!r} n={len(log.listings)}")
     finally:
-        client._openai_client = orig
+        openai_backend._openai_client = orig
 
 
 def case_3_failures_not_cached() -> None:
     """A connection error or a bad payload raises LLMError and leaves the
     key uncached, so the next resolve refetches and can succeed."""
-    client._MODEL_CACHE.clear()
+    llm_probe._MODEL_CACHE.clear()
     log, orig = install([
         connection_error(),
         {"data": "not-a-list"},
@@ -246,12 +246,12 @@ def case_3_failures_not_cached() -> None:
     try:
         exc1 = exc2 = None
         try:
-            client.resolve_model(BASE, headers=KEY1)
-        except client.LLMError as caught:
+            llm_probe.resolve_model(BASE, headers=KEY1)
+        except llm_errors.LLMError as caught:
             exc1 = caught
         try:
-            client.resolve_model(BASE, headers=KEY1)
-        except client.LLMError as caught:
+            llm_probe.resolve_model(BASE, headers=KEY1)
+        except llm_errors.LLMError as caught:
             exc2 = caught
         check("3a failures: connection error -> LLMError naming the endpoint",
               exc1 is not None and "failed to list models"
@@ -260,13 +260,13 @@ def case_3_failures_not_cached() -> None:
               exc2 is not None and "unexpected payload" in str(exc2),
               f"exc={exc2!r}")
         check("3c failures: neither failure landed in the cache",
-              len(client._MODEL_CACHE) == 0, f"cache={dict(client._MODEL_CACHE)!r}")
-        ok = client.resolve_model(BASE, headers=KEY1)
+              len(llm_probe._MODEL_CACHE) == 0, f"cache={dict(llm_probe._MODEL_CACHE)!r}")
+        ok = llm_probe.resolve_model(BASE, headers=KEY1)
         check("3d failures: the next resolve refetches and succeeds",
-              ok == "model-9" and len(log.listings) == 3 and len(client._MODEL_CACHE) == 1,
+              ok == "model-9" and len(log.listings) == 3 and len(llm_probe._MODEL_CACHE) == 1,
               f"ok={ok!r} n={len(log.listings)}")
     finally:
-        client._openai_client = orig
+        openai_backend._openai_client = orig
 
 
 def case_4_guided_400_fallback() -> None:
@@ -281,7 +281,7 @@ def case_4_guided_400_fallback() -> None:
         completion(),
     ])
     try:
-        out = client.chat(PROVIDER, "hello", json_schema=SCHEMA,
+        out = llm_core.chat(PROVIDER, "hello", json_schema=SCHEMA,
                           meta_hook=metas.append)
         check("4a guided-400: fallback retry succeeds",
               out == "hi" and log.n == 2, f"out={out!r} n={log.n}")
@@ -302,8 +302,8 @@ def case_4_guided_400_fallback() -> None:
               and "response_format" in metas[1]["error"],
               f"metas={[(m['event'], m.get('guided_json')) for m in metas]}")
     finally:
-        client._openai_client = orig
-        client.time = orig_time
+        openai_backend._openai_client = orig
+        openai_backend.time = orig_time
 
     for i, text in enumerate([
         "response_format rejected",
@@ -314,12 +314,12 @@ def case_4_guided_400_fallback() -> None:
     ]):
         log, orig = install([(400, text), completion()])
         try:
-            client.chat(PROVIDER, "hello", json_schema=SCHEMA)
+            llm_core.chat(PROVIDER, "hello", json_schema=SCHEMA)
             check(f"4{chr(101 + i)} guided-400 token: fallback fires for {text!r}",
                   log.n == 2 and "response_format" not in log.bodies[1],
                   f"n={log.n}")
         finally:
-            client._openai_client = orig
+            openai_backend._openai_client = orig
 
 
 def case_5_unrelated_400_retries_then_raises() -> None:
@@ -332,9 +332,9 @@ def case_5_unrelated_400_retries_then_raises() -> None:
     try:
         exc = None
         try:
-            client.chat(PROVIDER, "hello", json_schema=SCHEMA,
+            llm_core.chat(PROVIDER, "hello", json_schema=SCHEMA,
                         meta_hook=metas.append)
-        except client.LLMError as caught:
+        except llm_errors.LLMError as caught:
             exc = caught
         check("5a unrelated-400: LLMError once the budget is exhausted",
               exc is not None and "HTTP 400" in str(exc)
@@ -353,8 +353,8 @@ def case_5_unrelated_400_retries_then_raises() -> None:
               and all(m["kind"] == "status" for m in metas[1:4]),
               f"metas={[(m['event'], m.get('error')) for m in metas]}")
     finally:
-        client._openai_client = orig
-        client.time = orig_time
+        openai_backend._openai_client = orig
+        openai_backend.time = orig_time
 
 
 def case_6_guided_400_no_loop() -> None:
@@ -369,8 +369,8 @@ def case_6_guided_400_no_loop() -> None:
     try:
         exc = None
         try:
-            client.chat(PROVIDER, "hello", json_schema=SCHEMA)
-        except client.LLMError as caught:
+            llm_core.chat(PROVIDER, "hello", json_schema=SCHEMA)
+        except llm_errors.LLMError as caught:
             exc = caught
         check("6a guided-400 loop: raises on the second guided-400 "
               "(generic message, no attempts suffix)",
@@ -383,21 +383,21 @@ def case_6_guided_400_no_loop() -> None:
         check("6c guided-400 loop: no backoff sleeps",
               sleep_log.calls == [], f"sleeps={sleep_log.calls}")
     finally:
-        client._openai_client = orig
-        client.time = orig_time
+        openai_backend._openai_client = orig
+        openai_backend.time = orig_time
 
     log, orig = install([(400, "malformed request")])
     try:
         exc = None
         try:
-            client.chat(PROVIDER, "hello")
-        except client.LLMError as caught:
+            llm_core.chat(PROVIDER, "hello")
+        except llm_errors.LLMError as caught:
             exc = caught
         check("6d plain-400: generic LLMError on the first response",
               exc is not None and log.n == 1
               and str(exc).startswith("HTTP 400 from"), f"exc={exc!r} n={log.n}")
     finally:
-        client._openai_client = orig
+        openai_backend._openai_client = orig
 
 
 def case_7_absent_content_vs_malformed() -> None:
@@ -415,8 +415,8 @@ def case_7_absent_content_vs_malformed() -> None:
     try:
         exc = None
         try:
-            client.chat(PROVIDER, "hello")
-        except client.LLMError as caught:
+            llm_core.chat(PROVIDER, "hello")
+        except llm_errors.LLMError as caught:
             exc = caught
         check("7a absent content: reports empty completion, not malformed payload",
               exc is not None and str(exc).startswith("empty completion content from"),
@@ -427,33 +427,33 @@ def case_7_absent_content_vs_malformed() -> None:
         check("7c absent content: exactly one request, no retry storm",
               log.n == 1, f"n={log.n}")
     finally:
-        client._openai_client = orig
+        openai_backend._openai_client = orig
 
     log, orig = install([SimpleNamespace(id="x", object="chat.completion")])
     try:
         exc = None
         try:
-            client.chat(PROVIDER, "hello")
-        except client.LLMError as caught:
+            llm_core.chat(PROVIDER, "hello")
+        except llm_errors.LLMError as caught:
             exc = caught
         check("7d no choices: still reported as an unexpected payload",
               exc is not None and str(exc).startswith("unexpected response payload from"),
               f"exc={exc!r}")
     finally:
-        client._openai_client = orig
+        openai_backend._openai_client = orig
 
     log, orig = install([completion(content="", reasoning_content="thinking")])
     try:
         exc = None
         try:
-            client.chat(PROVIDER, "hello")
-        except client.LLMError as caught:
+            llm_core.chat(PROVIDER, "hello")
+        except llm_errors.LLMError as caught:
             exc = caught
         check("7e empty-string content: same budget diagnostic",
               exc is not None and str(exc).startswith("empty completion content from")
               and "reasoning_effort" in str(exc), f"exc={exc!r}")
     finally:
-        client._openai_client = orig
+        openai_backend._openai_client = orig
 
 
 def case_8_connection_ladder() -> None:
@@ -465,8 +465,8 @@ def case_8_connection_ladder() -> None:
     try:
         exc = None
         try:
-            client.chat(PROVIDER, "hello", meta_hook=metas.append)
-        except client.LLMError as caught:
+            llm_core.chat(PROVIDER, "hello", meta_hook=metas.append)
+        except llm_errors.LLMError as caught:
             exc = caught
         check("8a connection ladder: LLMError after four attempts",
               exc is not None and "failed after 4 attempts" in str(exc)
@@ -484,8 +484,8 @@ def case_8_connection_ladder() -> None:
               and all(m["kind"] == "connection" for m in retries),
               f"metas={[(m['event'], m.get('call_id')) for m in metas]}")
     finally:
-        client._openai_client = orig
-        client.time = orig_time
+        openai_backend._openai_client = orig
+        openai_backend.time = orig_time
 
 
 def main() -> int:

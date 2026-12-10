@@ -21,8 +21,8 @@ command_for_finding's vocabulary gate: an off-vocabulary category
 suggestion yields NO machine command (the finding lands in the manual
 section; a CLI run would exit 2 on it), while a valid one still maps.
 
-Model-tier cases stub lib.client.chat via review.client (the call site is
-a module-attribute lookup, so the swap takes effect); no network, no
+Model-tier cases stub lib.llm.core.chat directly (the call site resolves
+core.chat on the module at call time, so the swap takes effect); no network, no
 repo-fixture mutation -- every glossary file lives in a TemporaryDirectory.
 
 Self-contained PASS/FAIL script (no pytest). Run from anywhere:
@@ -46,6 +46,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 from lib import glossary, review
+from lib.llm import core as llm_core
 
 PASSED = 0
 FAILED: list[str] = []
@@ -93,7 +94,7 @@ def review_cfg() -> dict:
 
 def run_with_fake_chat(project_dir: Path, rows_by_call: list,
                        batch_size: int = 40) -> tuple[dict, list[str]]:
-    """review_glossary with lib.client.chat stubbed per call.
+    """review_glossary with llm.core.chat stubbed per call.
 
     rows_by_call: one entry per expected call -- either a dict (returned as
     JSON) or an Exception instance (raised). Returns (result, prompts)."""
@@ -107,13 +108,13 @@ def run_with_fake_chat(project_dir: Path, rows_by_call: list,
             raise step
         return json.dumps(step, ensure_ascii=False)
 
-    orig = review.client.chat
-    review.client.chat = fake_chat
+    orig = llm_core.chat
+    llm_core.chat = fake_chat
     try:
         result = review.review_glossary(project_dir, review_cfg(),
                                         batch_size=batch_size)
     finally:
-        review.client.chat = orig
+        llm_core.chat = orig
     return result, prompts
 
 

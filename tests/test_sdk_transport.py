@@ -3,7 +3,7 @@
 # dependencies = ["pyyaml", "openai>=1.60", "anthropic>=1.0", "httpx2>=2.0"]
 # ///
 """Transport-level smoke tests: the REAL openai/anthropic SDK clients, with
-a MockTransport http client injected, driving client.py's own factories.
+a MockTransport http client injected, driving the llm backends' own factories.
 
 The factory-seam suites stub the client objects, so a stub accepts any
 kwargs and cannot see what the real SDK rejects. These cases pin the
@@ -47,7 +47,8 @@ import openai as openai_sdk
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client
+from lib import config
+from lib.llm import anthropic_backend, core as llm_core, errors as llm_errors, openai_backend, probe as llm_probe, retry as llm_retry
 
 PASSED = 0
 FAILED: list[str] = []
@@ -66,7 +67,7 @@ def check(name: str, cond: bool, detail: str = "") -> None:
 class OpenAIProxy:
     """Forwards every attribute to the real openai module; OpenAI(...) is
     rebuilt with the suite's MockTransport http client injected, so
-    client.py's own factory constructs the REAL client over a captured
+    the backend's own factory constructs the REAL client over a captured
     transport."""
 
     def __init__(self, http_client) -> None:
@@ -136,21 +137,21 @@ def anthropic_handler(request: httpx2.Request) -> httpx2.Response:
 
 @contextmanager
 def transport():
-    """Swap client.openai / client.anthropic for proxies running the REAL
+    """Swap openai_backend.openai / anthropic_backend.anthropic for proxies running the REAL
     clients over the captured MockTransport handlers."""
     openai_proxy = OpenAIProxy(httpx2.Client(transport=httpx2.MockTransport(openai_handler)))
     anthropic_proxy = AnthropicProxy(
         httpx2.Client(transport=httpx2.MockTransport(anthropic_handler)))
-    orig_openai, orig_anthropic = client.openai, client.anthropic
-    client.openai = openai_proxy
-    client.anthropic = anthropic_proxy
+    orig_openai, orig_anthropic = openai_backend.openai, anthropic_backend.anthropic
+    openai_backend.openai = openai_proxy
+    anthropic_backend.anthropic = anthropic_proxy
     OPENAI_CAPTURED.clear()
     ANTHROPIC_CAPTURED.clear()
     try:
         yield
     finally:
-        client.openai = orig_openai
-        client.anthropic = orig_anthropic
+        openai_backend.openai = orig_openai
+        anthropic_backend.anthropic = orig_anthropic
 
 
 BASE_O = "http://x.test"
@@ -175,13 +176,13 @@ def case_construction_pins() -> None:
     """max_retries=0 (OUR ladder is the only retry policy) and the chat
     timeout live on the constructed clients."""
     with transport():
-        c = client._openai_client(openai_block())
+        c = openai_backend._openai_client(openai_block())
         check("o1 construction: the openai client carries max_retries=0",
               c.max_retries == 0, f"max_retries={c.max_retries!r}")
         check("o2 construction: the openai client carries the 600s chat timeout",
-              int(c.timeout) == client._CHAT_TIMEOUT,
+              int(c.timeout) == llm_core._CHAT_TIMEOUT,
               f"timeout={c.timeout!r}")
-        a = client._anthropic_client(anthropic_block())
+        a = anthropic_backend._anthropic_client(anthropic_block())
         check("a1 construction: the anthropic client carries max_retries=0",
               a.max_retries == 0, f"max_retries={a.max_retries!r}")
 
@@ -191,7 +192,7 @@ def case_openai_wire_body() -> None:
     known knobs, then the user's extra_body, then response_format -- merged
     through the SDK's own extra_body serialization."""
     with transport():
-        client.chat(openai_block(temperature=0.7, top_p=0.9, top_k=40,
+        llm_core.chat(openai_block(temperature=0.7, top_p=0.9, top_k=40,
                                  repetition_penalty=1.1, thinking=True,
                                  extra_body={"user_extra": 1}),
                     "hello", json_schema=SCHEMA)
@@ -205,7 +206,7 @@ def case_openai_wire_body() -> None:
           body["model"] == "glm-5.3"
           and body["messages"] == [{"role": "user", "content": "hello"}]
           and body["temperature"] == 0.7
-          and body["max_tokens"] == client.config.DEFAULT_MAX_TOKENS,
+          and body["max_tokens"] == config.DEFAULT_MAX_TOKENS,
           f"body keys={sorted(body)}")
     check("o6 wire: top_p as a declared param",
           body.get("top_p") == 0.9, f"top_p={body.get('top_p')!r}")
@@ -230,13 +231,13 @@ def case_openai_wire_identity_facts() -> None:
     sent even null), and the ZAI fatal channel through the REAL SDK's
     unwrapped error body."""
     with transport():
-        client.chat(openai_block(), "hi")
+        llm_core.chat(openai_block(), "hi")
         body = OPENAI_CAPTURED[0]["body"]
         check("o14 wire: a block without temperature sends the 0.2 default",
               body.get("temperature") == 0.2, f"temperature={body.get('temperature')!r}")
 
     with transport():
-        client.chat(openai_block(temperature=None), "hi")
+        llm_core.chat(openai_block(temperature=None), "hi")
         body = OPENAI_CAPTURED[0]["body"]
         check("o15 wire: an explicit null temperature is SENT as null (not dropped)",
               "temperature" in body and body["temperature"] is None,
@@ -249,22 +250,22 @@ def case_openai_wire_identity_facts() -> None:
         exc = None
         with no_backoff():
             try:
-                client.chat(openai_block(), "hi", json_schema=SCHEMA)
+                llm_core.chat(openai_block(), "hi", json_schema=SCHEMA)
             except Exception as caught:
                 exc = caught
         check("o16 fatal: a real SDK 400 carrying a ZAI code raises LLMFatal",
-              isinstance(exc, client.LLMFatal) and "1214" in str(exc)
+              isinstance(exc, llm_errors.LLMFatal) and "1214" in str(exc)
               and "irrecoverable" in str(exc), f"exc={exc!r}")
 
 
 @contextmanager
 def no_backoff():
-    orig = client._DEFAULT_RETRY
-    client._DEFAULT_RETRY = {**orig, "backoff_seconds": [0, 0, 0], "jitter": 0}
+    orig = llm_retry._DEFAULT_RETRY
+    llm_retry._DEFAULT_RETRY = {**orig, "backoff_seconds": [0, 0, 0], "jitter": 0}
     try:
         yield
     finally:
-        client._DEFAULT_RETRY = orig
+        llm_retry._DEFAULT_RETRY = orig
 
 
 def case_openai_no_auth() -> None:
@@ -272,20 +273,20 @@ def case_openai_no_auth() -> None:
     api_key='' at construction, so the factory sets a placeholder and the
     per-request Omit sentinel suppresses the header."""
     with transport():
-        client.chat(openai_block(api_key=None), "hi")
+        llm_core.chat(openai_block(api_key=None), "hi")
         check("o10 no-auth: the request goes out without an Authorization header",
               OPENAI_CAPTURED[0]["auth"] is None,
               f"auth={OPENAI_CAPTURED[0]['auth']!r}")
 
-        client._MODEL_CACHE.clear()
-        got = client.resolve_model(BASE_O)
+        llm_probe._MODEL_CACHE.clear()
+        got = llm_probe.resolve_model(BASE_O)
         check("o11 no-auth: a keyless resolve lists models with no auth header",
               got == "glm-5.3"
               and OPENAI_CAPTURED[-1]["url"] == "http://x.test/v1/models"
               and OPENAI_CAPTURED[-1]["auth"] is None,
               f"got={got!r} url={OPENAI_CAPTURED[-1]['url']!r} "
               f"auth={OPENAI_CAPTURED[-1]['auth']!r}")
-        client._MODEL_CACHE.clear()
+        llm_probe._MODEL_CACHE.clear()
 
 
 def case_anthropic_wire_body() -> None:
@@ -293,7 +294,7 @@ def case_anthropic_wire_body() -> None:
     via extra_body, output_config.format for guided JSON, no stale names."""
     with transport():
         metas: list[dict] = []
-        client.chat(anthropic_block(temperature=0.7, top_k=40,
+        llm_core.chat(anthropic_block(temperature=0.7, top_k=40,
                                     extra_body={"cache_hint": 1}),
                     "hello", json_schema=SCHEMA, meta_hook=metas.append)
     wire = ANTHROPIC_CAPTURED[0]
@@ -303,7 +304,7 @@ def case_anthropic_wire_body() -> None:
           wire["auth"] == "Bearer k-1", f"auth={wire['auth']!r}")
     body = wire["body"]
     check("a4 wire: max_tokens is always present (the API requires it)",
-          body.get("max_tokens") == client.config.DEFAULT_MAX_TOKENS,
+          body.get("max_tokens") == config.DEFAULT_MAX_TOKENS,
           f"max_tokens={body.get('max_tokens')!r}")
     check("a5 wire: temperature/top_k ride extra_body into the body",
           body.get("temperature") == 0.7 and body.get("top_k") == 40
@@ -318,7 +319,7 @@ def case_anthropic_wire_body() -> None:
           "chat_template_kwargs" not in body and "repetition_penalty" not in body,
           f"body keys={sorted(body)}")
     with transport():
-        client.chat(anthropic_block(temperature=None, top_p=None, top_k=None), "hi")
+        llm_core.chat(anthropic_block(temperature=None, top_p=None, top_k=None), "hi")
     body = ANTHROPIC_CAPTURED[0]["body"]
     check("a9 wire: a null-knob block sends no temperature/top_p/top_k at all",
           "temperature" not in body and "top_p" not in body and "top_k" not in body,
@@ -330,7 +331,7 @@ def case_anthropic_no_auth() -> None:
     2.x turns an empty api_key into an EMPTY 'Bearer' header, which the
     per-request Omit sentinel suppresses."""
     with transport():
-        client.chat(anthropic_block(api_key=None), "hi")
+        llm_core.chat(anthropic_block(api_key=None), "hi")
         check("a10 no-auth: the request goes out without an Authorization header",
               ANTHROPIC_CAPTURED[0]["auth"] is None,
               f"auth={ANTHROPIC_CAPTURED[0]['auth']!r}")
@@ -342,7 +343,7 @@ def case_usage_and_resolve() -> None:
     per-protocol models URLs."""
     with transport():
         metas: list[dict] = []
-        client.chat(openai_block(), "hi", meta_hook=metas.append)
+        llm_core.chat(openai_block(), "hi", meta_hook=metas.append)
         usage = metas[-1]["usage"]
         check("o12 usage: the real pydantic usage flattens to the OpenAI dict",
               usage == {"prompt_tokens": 10, "completion_tokens": 5,
@@ -351,7 +352,7 @@ def case_usage_and_resolve() -> None:
 
     with transport():
         metas: list[dict] = []
-        client.chat(anthropic_block(), "hi", meta_hook=metas.append)
+        llm_core.chat(anthropic_block(), "hi", meta_hook=metas.append)
         usage = metas[-1]["usage"]
         check("a11 usage: the real anthropic usage normalizes, extras kept",
               usage == {"cache_creation_input_tokens": 2, "prompt_tokens": 7,
@@ -360,24 +361,24 @@ def case_usage_and_resolve() -> None:
         check("a12 finish_reason: stop_reason passes through",
               metas[-1]["finish_reason"] == "end_turn", f"meta={metas[-1]!r}")
 
-    client._MODEL_CACHE.clear()
+    llm_probe._MODEL_CACHE.clear()
     with transport():
-        got = client.resolve_model(BASE_O, headers={"Authorization": "Bearer sk-1"})
+        got = llm_probe.resolve_model(BASE_O, headers={"Authorization": "Bearer sk-1"})
         check("o13 resolve: GETs the /v1-normalized models URL with auth",
               got == "glm-5.3" and OPENAI_CAPTURED[-1]["url"]
               == "http://x.test/v1/models"
               and OPENAI_CAPTURED[-1]["auth"] == "Bearer sk-1",
               f"got={got!r} url={OPENAI_CAPTURED[-1]['url']!r}")
-    client._MODEL_CACHE.clear()
+    llm_probe._MODEL_CACHE.clear()
     with transport():
-        got = client.resolve_model(BASE_A, protocol="anthropic")
+        got = llm_probe.resolve_model(BASE_A, protocol="anthropic")
         check("a13 resolve: GETs the bare-origin anthropic models URL, no header",
               got == "claude-1" and ANTHROPIC_CAPTURED[-1]["url"]
               == "http://y.test/v1/models"
               and ANTHROPIC_CAPTURED[-1]["auth"] is None,
               f"got={got!r} url={ANTHROPIC_CAPTURED[-1]['url']!r} "
               f"auth={ANTHROPIC_CAPTURED[-1]['auth']!r}")
-    client._MODEL_CACHE.clear()
+    llm_probe._MODEL_CACHE.clear()
 
 
 def main() -> int:

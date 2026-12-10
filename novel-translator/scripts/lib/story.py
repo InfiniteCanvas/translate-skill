@@ -34,7 +34,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from lib import client, project
+from lib import project
+from lib.llm import errors as llm_errors, extract as llm_extract
 
 RECAP_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -201,7 +202,7 @@ def _generate(project_dir: Path, cfg: dict, chapter_title: str, body: str,
     )
     do_chat = chat if chat is not None else _default_chat(project_dir, cfg, chapter)
     resp = do_chat(prompt)
-    data = client.extract_json(resp)
+    data = llm_extract.extract_json(resp)
     recap = data.get("recap") if isinstance(data, dict) else None
     if not isinstance(recap, str) or not recap.strip():
         raise ValueError("expected a non-empty 'recap' string")
@@ -245,7 +246,7 @@ def ensure_recap(project_dir: Path, cfg: dict, manifest: list[dict], file: str,
         save_state(project_dir, state)
         print(f"{tag} [init] recap (backfill {prev})")
         return recap
-    except client.LLMFatal:
+    except llm_errors.LLMFatal:
         raise
     except Exception as exc:
         print(f"{tag} [warn] recap backfill failed for {prev or file}: {exc}")
@@ -273,7 +274,7 @@ def record_recap(project_dir: Path, cfg: dict, file: str,
         state.setdefault("chapters", {})[Path(file).stem] = _stamp(recap)
         save_state(project_dir, state)
         print(f"{tag} [init] recap")
-    except client.LLMFatal:
+    except llm_errors.LLMFatal:
         raise
     except Exception as exc:
         print(f"{tag} [warn] recap generation failed for {file}: {exc}")

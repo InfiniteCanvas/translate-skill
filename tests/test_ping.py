@@ -1,7 +1,8 @@
 """Tests for cmd_ping's per-job ARBITRATOR pass (v015).
 
 cmd_ping had NO test coverage before this file: it performs live HTTP through
-client.resolve_model and client.probe, and nothing in the suite swapped either.
+llm.probe.resolve_model and llm.probe.probe, and nothing in the suite swapped
+either.
 This file builds that harness, so the one provider whose failure kills a run
 AFTER the candidates were already paid for is finally checkable.
 
@@ -22,8 +23,8 @@ Covered:
     the same path as any other unreachable provider.
   * the /models-falls-back-to-chat probe path still applies to an arbitrator.
 
-Mechanics: client.resolve_model and client.probe are swapped by ATTRIBUTE on
-the lib.client module singleton (orig/restore in try/finally, no
+Mechanics: resolve_model and probe are swapped by ATTRIBUTE on the
+lib.llm.probe module singleton (orig/restore in try/finally, no
 unittest.mock), so no network is touched. cmd_ping itself is driven through the
 real parser, so the argv shape is exercised too.
 
@@ -49,7 +50,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 import translate
-from lib import client
+from lib.llm import probe as llm_probe
 
 PASSED = 0
 FAILED: list[str] = []
@@ -97,12 +98,12 @@ class FakeNet:
 
 @contextlib.contextmanager
 def patched_net(fake: FakeNet):
-    orig_resolve, orig_probe = client.resolve_model, client.probe
-    client.resolve_model, client.probe = fake.resolve_model, fake.probe
+    orig_resolve, orig_probe = llm_probe.resolve_model, llm_probe.probe
+    llm_probe.resolve_model, llm_probe.probe = fake.resolve_model, fake.probe
     try:
         yield
     finally:
-        client.resolve_model, client.probe = orig_resolve, orig_probe
+        llm_probe.resolve_model, llm_probe.probe = orig_resolve, orig_probe
 
 
 def run_ping(providers: dict, net: FakeNet) -> tuple[int, str]:
@@ -188,7 +189,7 @@ def case_dedup_same_endpoint() -> None:
 def case_single_block_job_ignored() -> None:
     """A per-job key on a job that never fans out is never probed.
 
-    A single-block job makes exactly one client.chat call and never merges, so
+    A single-block job makes exactly one llm.core.chat call and never merges, so
     its arbitrator is unreachable code at runtime too.
     """
     providers = {**two_models(),

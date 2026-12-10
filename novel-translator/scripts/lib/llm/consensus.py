@@ -2,7 +2,7 @@
 job's array, then let the consensus provider synthesize the final response.
 
 A job with a single provider block behaves exactly as the pre-consensus
-pipeline did -- one client.chat call. Every call is trace-logged by the
+pipeline did -- one llm.core.chat call. Every call is trace-logged by the
 _trace_hook below: an llm_call summary on the tier-1 orchestration timeline
 (never a body), plus llm_request/llm_retry/llm_response in the calling
 chapter's tier-2 bucket, or the project bucket when the call is chapter-less.
@@ -41,7 +41,7 @@ project configured, and the old silent path cost the multi-model merge (the
 thing the run was configured for) while leaving the output looking translated.
 Provider failures the provider itself calls irrecoverable (Z.AI auth, balance,
 invalid parameter, quota-exhausted) never reach the retry ladder at all --
-client raises LLMFatal on the first response.
+llm.core raises LLMFatal on the first response.
 
 A call that names an `arbitration` raises the same way, but the decision is
 its caller's: PATCH re-raises a provider refusal or exhaustion (the run stops)
@@ -58,7 +58,8 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from lib import client, config, project
+from lib import config, project
+from lib.llm import core, errors, probe
 from lib.logs import logger
 
 _ANNOUNCED: set[tuple[str, int]] = set()
@@ -122,9 +123,9 @@ def _model_label(block: dict) -> str:
     if model:
         return str(model)
     try:
-        return client.resolve_model(str(block.get("base_url", "")),
-                                    headers=client.auth_headers(block),
-                                    protocol=block.get("protocol", "openai"))
+        return probe.resolve_model(str(block.get("base_url", "")),
+                                   headers=core.auth_headers(block),
+                                   protocol=block.get("protocol", "openai"))
     except Exception:
         return "(unresolved model)"
 
@@ -138,7 +139,11 @@ def _trace_hook(project_dir: Path, job: str, extra: dict | None = None,
     (`[llm] <job>: calling <model> ...`) before the HTTP request blocks --
     the JSONL lines are for the dashboard, this one is for a live viewer of
     the run, which otherwise sees nothing between the stage lines that
-    bracket the call. On each llm_retry meta it prints the retry itself
+    bracket the call: a model call is the pipeline's longest silent wait.
+    The line uses the same vocabulary as the [consensus] announce and is one
+    print, so fan-out threads interleave only line-wise; it is deduped on
+    call_id because the guided-schema fallback re-emits the request meta for
+    the SAME call. On each llm_retry meta it prints the retry itself
     (`[llm] <job>: attempt N failed (...) - retrying ...`), and the
     re-emitted request meta of a guided-schema fallback prints NOTHING: the
     retry line already says why the request goes out again, so stdout must
@@ -164,13 +169,6 @@ def _trace_hook(project_dir: Path, job: str, extra: dict | None = None,
         suffix = f" ({detail})" if detail else ""
         event = meta.get("event")
         if event == "llm_request":
-            # Progress line before the request blocks: a model call is the
-            # pipeline's longest silent wait, and stdout says nothing between
-            # the stage lines that bracket it. Same vocabulary as the
-            # [consensus] announce; one print, so fan-out threads interleave
-            # only line-wise. Deduped on call_id: the guided-schema fallback
-            # re-emits the request meta for the SAME call, and its retry
-            # line below already says why.
             call_id = meta.get("call_id")
             if call_id and call_id not in printed:
                 printed.add(call_id)
@@ -203,7 +201,7 @@ def _log_fatal(project_dir: Path, chapter: str | None, job: str,
 
     Tier 1, not tier 2: this is a pipeline event about the run, not the
     pipeline's reading of one model output. logger.log_event already swallows
-    its own failures (`logger.py:326`), so it cannot break the path that is
+    its own failures (logs/logger.py), so it cannot break the path that is
     about to raise.
 
     With `arbitration` set the failure is the CALLER's to judge, so the same
@@ -223,7 +221,7 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
          max_tokens: int | None = None,
          chapter: str | None = None,
          arbitration: str | None = None) -> str:
-    """client.chat for a job, with multi-model fan-out and consensus merging.
+    """llm.core.chat for a job, with multi-model fan-out and consensus merging.
 
     `arbitration`, when given, picks the merge PROMPT
     (consensus_<arbitration>.md, see _resolve_template) and adds an
@@ -244,9 +242,14 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
     "consensus_for": job}). The consensus call reuses the task's json_schema
     and never caps below either the task's explicit max_tokens or the
     consensus block's own max_tokens -- it is the one call site that passes
-    enforce_ceiling=False to client.chat, so the ceiling clamp that bounds
+    enforce_ceiling=False to llm.core.chat, so the ceiling clamp that bounds
     every other call cannot silently shrink a merge below what the surviving
     candidates need.
+
+    One retry policy for the whole fan-out: the candidates and the arbitrator
+    share the project's retry budget/backoff (config.retry_policy(cfg)), so a
+    rate-limited provider is waited out consistently instead of each call
+    inventing its own ladder.
 
     Which arbitrator runs is `config.consensus_provider(cfg, job)`: the job's
     own `providers.consensus_<job>` block when authored, else the global
@@ -258,31 +261,35 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
     `consensus_for` and prints the arbitrator's own model as the column header,
     so the routing is already visible in the ledger.
 
-    The fan-out candidates themselves ARE clamped by client.chat to their own
+    The fan-out candidates themselves ARE clamped by llm.core.chat to their own
     block's cap, so a task cap above a block's limit can never raise that
     block past what its provider accepts.
 
     enforce_ceiling=False raises the FLOOR, never removes the ceiling. A block
     that declares `max_tokens_limit` -- its provider's hard rejection
     threshold, distinct from the budget it asks for -- is still clamped to it
-    by client._resolve_cap, because that limit is not negotiable and no merge
+    by llm.core._resolve_cap, because that limit is not negotiable and no merge
     is worth an HTTP 400. Without it, a consensus block set to its provider's
     real limit under a larger task cap was sent the task cap and the merge
     silently degraded to the first candidate.
+
+    When candidates fail, the most actionable failure is re-raised: a
+    permanent provider refusal (LLMFatal) wins over a resumable exhaustion
+    (LLMExhausted), and exhaustion wins over a plain content error --
+    otherwise failures[0] can mask the signal the caller needs to decide
+    between "stop forever" (exit 3) and "resume later" (exit 4). The failure
+    set is still terminal either way; there is no survivor fallback.
     """
     blocks = config.provider_list(cfg, job)
-    # One policy for the whole fan-out: the candidates and the arbitrator
-    # share the project's retry budget/backoff, so a rate-limited provider is
-    # waited out consistently instead of each call inventing its own ladder.
     policy = config.retry_policy(cfg)
     tagged = {"arbitration": arbitration} if arbitration is not None else {}
     if len(blocks) == 1:
-        return client.chat(blocks[0], prompt, json_schema=json_schema,
-                           max_tokens=max_tokens,
-                           meta_hook=_trace_hook(project_dir, job,
-                                                 tagged or None,
-                                                 chapter=chapter),
-                           retry=policy)
+        return core.chat(blocks[0], prompt, json_schema=json_schema,
+                         max_tokens=max_tokens,
+                         meta_hook=_trace_hook(project_dir, job,
+                                               tagged or None,
+                                               chapter=chapter),
+                         retry=policy)
 
     n = len(blocks)
     if (job, n) not in _ANNOUNCED:
@@ -293,11 +300,11 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
     global _ACTIVE_FANS
     _ACTIVE_FANS += 1
     outcomes: list[str | None] = [None] * n
-    errors: list[Exception | None] = [None] * n
+    errors_list: list[Exception | None] = [None] * n
     pool = ThreadPoolExecutor(max_workers=n)
     try:
         futures = [
-            pool.submit(client.chat, block, prompt,
+            pool.submit(core.chat, block, prompt,
                         json_schema=json_schema, max_tokens=max_tokens,
                         meta_hook=_trace_hook(project_dir, job,
                                               {"candidate": i, "candidates": n,
@@ -310,7 +317,7 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
             try:
                 outcomes[i] = future.result()
             except Exception as exc:
-                errors[i] = exc
+                errors_list[i] = exc
     except KeyboardInterrupt:
         pool.shutdown(wait=False, cancel_futures=True)
         raise
@@ -319,8 +326,8 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
 
     survivors = [(i, outcomes[i - 1]) for i in range(1, n + 1)
                  if outcomes[i - 1] is not None]
-    failures = [(i, errors[i - 1]) for i in range(1, n + 1)
-                if errors[i - 1] is not None]
+    failures = [(i, errors_list[i - 1]) for i in range(1, n + 1)
+                if errors_list[i - 1] is not None]
     if failures:
         for i, exc in failures:
             print(f"[FAIL] consensus: {job} candidate {i}/{n} "
@@ -336,13 +343,7 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
                        f"- the {arbitration} call fails rather than merging a "
                        f"partial fan-out; its caller decides whether the run stops",
                        arbitration)
-        # Raise the most actionable failure: a permanent provider refusal must
-        # win over a resumable exhaustion, and exhaustion must win over a plain
-        # content error. Otherwise failures[0] can mask the signal the caller
-        # needs to decide between "stop forever" (exit 3) and "resume later"
-        # (exit 4). The failure set is still terminal either way -- there is no
-        # survivor fallback.
-        for failure_type in (client.LLMFatal, client.LLMExhausted):
+        for failure_type in (errors.LLMFatal, errors.LLMExhausted):
             preferred = next(
                 (exc for _, exc in failures if isinstance(exc, failure_type)), None)
             if preferred is not None:
@@ -362,7 +363,7 @@ def chat(project_dir: Path, cfg: dict, job: str, prompt: str,
          "candidates_section": "\n\n".join(sections)},
         template_name)
     c_max = max(max_tokens or 0, int(cblock.get("max_tokens") or 0)) or None
-    return client.chat(
+    return core.chat(
         cblock, c_prompt, json_schema=json_schema, max_tokens=c_max,
         enforce_ceiling=False,
         meta_hook=_trace_hook(project_dir, "consensus",

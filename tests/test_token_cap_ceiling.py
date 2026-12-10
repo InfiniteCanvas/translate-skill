@@ -2,7 +2,7 @@
 CEILING the pipeline may lower but never raise above a provider block's own
 `max_tokens`.
 
-The defect this closes: `client.chat` used to send `max_tokens or
+The defect this closes: `llm.core.chat` used to send `max_tokens or
 provider_cfg["max_tokens"]`, so `translate_max_output_tokens` silently
 OVERRODE every translator block. A project whose ceiling sat above the
 provider's real limit packed chapters to 256k and sent them to a model that
@@ -18,8 +18,8 @@ What is pinned here:
   * `extra_body` still merges AFTER the clamp and can still override, which is
     the documented escape hatch;
   * the consensus synthesis is the ONE call site allowed past the clamp, and it
-    is exercised through the REAL client.chat (test_consensus.py's FakeChat
-    replaces client.chat outright, so it cannot see the clamp at all);
+    is exercised through the REAL llm.core.chat (test_consensus.py's FakeChat
+    replaces llm.core.chat outright, so it cannot see the clamp at all);
   * a translator block that OMITS max_tokens still contributes
     DEFAULT_MAX_TOKENS to the packing minimum -- an omission means "unset",
     never "unlimited";
@@ -38,7 +38,7 @@ under-provisioned on purpose" and "the provider refuses above 128000" at once,
 which is why the second key exists rather than a tighter clamp. Cases i/j
 reproduce both the failure and the fix through the real client.
 
-Hermetic: client._openai_client is swapped for a stub whose create() records
+Hermetic: openai_backend._openai_client is swapped for a stub whose create() records
 the effective wire body (declared params merged under extra_body, the SDK's
 own merge order) and returns a canned 200. No network, restore in finally.
 
@@ -62,7 +62,8 @@ from types import SimpleNamespace
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client, config, consensus, pipeline
+from lib import config, pipeline
+from lib.llm import consensus as llm_consensus, core as llm_core, openai_backend
 from lib.logs import logger
 
 PASSED = 0
@@ -89,7 +90,7 @@ def _wire_body(kwargs: dict) -> dict:
 
 
 class StubOpenAI:
-    """client._openai_client stand-in: create() records each effective wire
+    """openai_backend._openai_client stand-in: create() records each effective wire
     body and answers a canned 200, so the test reads the cap that would
     actually go out."""
 
@@ -114,12 +115,12 @@ class StubOpenAI:
 @contextmanager
 def patched_post():
     log = StubOpenAI()
-    orig = client._openai_client
-    client._openai_client = lambda cfg: log
+    orig = openai_backend._openai_client
+    openai_backend._openai_client = lambda cfg: log
     try:
         yield log
     finally:
-        client._openai_client = orig
+        openai_backend._openai_client = orig
 
 
 def block(max_tokens=128000, model="glm-5.3", extra=None,
@@ -140,23 +141,23 @@ def sent(log: StubOpenAI) -> list:
 def case_a_clamp_directions() -> None:
     """The cap may be lowered by the caller, never raised above the block."""
     with patched_post() as log:
-        client.chat(block(128000), "hi", max_tokens=256000)
+        llm_core.chat(block(128000), "hi", max_tokens=256000)
     check("a1 clamp: a caller cap above the block is lowered to the block",
           sent(log) == [128000], f"sent={sent(log)}")
 
     with patched_post() as log:
-        client.chat(block(256000), "hi", max_tokens=128000)
+        llm_core.chat(block(256000), "hi", max_tokens=128000)
     check("a2 clamp: a caller cap below the block is honored verbatim",
           sent(log) == [128000], f"sent={sent(log)}")
 
     with patched_post() as log:
-        client.chat(block(256000), "hi")
+        llm_core.chat(block(256000), "hi")
     check("a3 clamp: no caller cap -> the block's own value",
           sent(log) == [256000], f"sent={sent(log)}")
 
     with patched_post() as log:
-        client.chat(block(131072, model="m1"), "hi", max_tokens=256000)
-        client.chat(block(262144, model="m2"), "hi", max_tokens=256000)
+        llm_core.chat(block(131072, model="m1"), "hi", max_tokens=256000)
+        llm_core.chat(block(262144, model="m2"), "hi", max_tokens=256000)
     check("a4 clamp: per block inside one fan-out, not a shared scalar",
           sent(log) == [131072, 256000], f"sent={sent(log)}")
 
@@ -168,7 +169,7 @@ def case_b_unvalidated_block_values() -> None:
     for label, value in (("null", None), ("zero", 0), ("string", "128000")):
         with patched_post() as log:
             try:
-                client.chat(block(value), "hi", max_tokens=4096)
+                llm_core.chat(block(value), "hi", max_tokens=4096)
                 got = sent(log)
                 err = ""
             except Exception as exc:
@@ -177,8 +178,8 @@ def case_b_unvalidated_block_values() -> None:
               got == [4096] and not err, f"sent={got} err={err}")
 
     with patched_post() as log:
-        client.chat(block(None), "hi")
-        client.chat(block(0), "hi")
+        llm_core.chat(block(None), "hi")
+        llm_core.chat(block(0), "hi")
     check("b2 unvalidated max_tokens with no caller cap -> default",
           sent(log) == [config.DEFAULT_MAX_TOKENS] * 2, f"sent={sent(log)}")
 
@@ -187,7 +188,7 @@ def case_c_extra_body_still_wins() -> None:
     """extra_body merges AFTER the clamp, so it remains the escape hatch and
     can still raise past the clamped value -- documented, not accidental."""
     with patched_post() as log:
-        client.chat(block(128000, extra={"max_completion_tokens": 65536}),
+        llm_core.chat(block(128000, extra={"max_completion_tokens": 65536}),
                     "hi", max_tokens=256000)
     body = log.bodies[0]
     check("c1 extra_body: merges after the clamp (documented escape hatch)",
@@ -196,7 +197,7 @@ def case_c_extra_body_still_wins() -> None:
           f"body={ {k: v for k, v in body.items() if 'token' in k} }")
 
     with patched_post() as log:
-        client.chat(block(128000, extra={"max_tokens": 4096}), "hi",
+        llm_core.chat(block(128000, extra={"max_tokens": 4096}), "hi",
                     max_tokens=256000)
     check("c2 extra_body: may still override the clamp explicitly",
           sent(log) == [4096], f"sent={sent(log)}")
@@ -205,11 +206,11 @@ def case_c_extra_body_still_wins() -> None:
 def case_d_enforce_ceiling_opt_out() -> None:
     """enforce_ceiling=False is the single documented bypass."""
     with patched_post() as log:
-        client.chat(block(512), "hi", max_tokens=4096, enforce_ceiling=False)
+        llm_core.chat(block(512), "hi", max_tokens=4096, enforce_ceiling=False)
     check("d1 opt-out: enforce_ceiling=False sends the caller cap verbatim",
           sent(log) == [4096], f"sent={sent(log)}")
     with patched_post() as log:
-        client.chat(block(512), "hi", max_tokens=4096)
+        llm_core.chat(block(512), "hi", max_tokens=4096)
     check("d2 opt-out: default is clamped, so the flag is what changed it",
           sent(log) == [512], f"sent={sent(log)}")
 
@@ -220,7 +221,7 @@ def case_e_consensus_synthesis_is_not_clamped() -> None:
     config.local.example.mixed.json runs the translator at 256000 with a
     consensus block at 65536. Clamping the synthesis would merge two
     full-chapter candidates under a third of the budget they need. This runs
-    the real client.chat (not a fake) so the clamp is actually exercised.
+    the real llm.core.chat (not a fake) so the clamp is actually exercised.
     """
     with tempfile.TemporaryDirectory() as td:
         proj = Path(td) / "proj"
@@ -229,10 +230,10 @@ def case_e_consensus_synthesis_is_not_clamped() -> None:
                                             block(256000, "m2")],
                              "consensus": [block(65536, "arbiter")]},
                "log_llm": True}
-        consensus._ANNOUNCED.clear()
+        llm_consensus._ANNOUNCED.clear()
         logger._run_path = None
         with patched_post() as log:
-            consensus.chat(proj, cfg, "translator", "translate these lines",
+            llm_consensus.chat(proj, cfg, "translator", "translate these lines",
                            json_schema=None, max_tokens=256000)
         check("e1 consensus: synthesis is not clamped to the arbitrator's cap",
               sent(log)[-1] == 256000, f"sent={sent(log)}")
@@ -241,9 +242,9 @@ def case_e_consensus_synthesis_is_not_clamped() -> None:
 
         cfg["providers"]["translator"] = [block(131072, "m1"),
                                           block(262144, "m2")]
-        consensus._ANNOUNCED.clear()
+        llm_consensus._ANNOUNCED.clear()
         with patched_post() as log:
-            consensus.chat(proj, cfg, "translator", "translate these lines",
+            llm_consensus.chat(proj, cfg, "translator", "translate these lines",
                            json_schema=None, max_tokens=256000)
         check("e3 consensus: candidates clamped per block, synthesis exempt",
               sorted(sent(log)[:2]) == [131072, 256000] and sent(log)[-1] == 256000,
@@ -346,55 +347,55 @@ def case_i_max_tokens_limit() -> None:
     under-provisioned on purpose", so it is a second key.
     """
     with patched_post() as log:
-        client.chat(block(128000), "hi", max_tokens=256000)
-        client.chat(block(256000), "hi", max_tokens=128000)
-        client.chat(block(256000), "hi")
+        llm_core.chat(block(128000), "hi", max_tokens=256000)
+        llm_core.chat(block(256000), "hi", max_tokens=128000)
+        llm_core.chat(block(256000), "hi")
     check("i1 no limit: every clamp direction is byte-identical to v012",
           sent(log) == [128000, 128000, 256000], f"sent={sent(log)}")
 
     with patched_post() as log:
-        client.chat(block(128000, "m1"), "hi", max_tokens=256000)
-        client.chat(block(256000, "m2"), "hi", max_tokens=256000)
+        llm_core.chat(block(128000, "m1"), "hi", max_tokens=256000)
+        llm_core.chat(block(256000, "m2"), "hi", max_tokens=256000)
     check("i2 no limit: per-block clamping inside one fan-out still holds",
           sent(log) == [128000, 256000], f"sent={sent(log)}")
 
     with patched_post() as log:
-        client.chat(block(256000, limit=131072), "hi", max_tokens=256000)
+        llm_core.chat(block(256000, limit=131072), "hi", max_tokens=256000)
     check("i3 limit: a caller's cap is clamped down to the declared limit",
           sent(log) == [131072], f"sent={sent(log)}")
 
     with patched_post() as log:
-        client.chat(block(256000, limit=131072), "hi")
+        llm_core.chat(block(256000, limit=131072), "hi")
     check("i4 limit: with no caller cap the limit still binds",
           sent(log) == [131072], f"sent={sent(log)}")
 
     with patched_post() as log:
-        client.chat(block(65536, limit=131072), "hi", max_tokens=4096,
+        llm_core.chat(block(65536, limit=131072), "hi", max_tokens=4096,
                     enforce_ceiling=False)
-        client.chat(block(65536, limit=131072), "hi")
-        client.chat(block(65536, limit=131072), "hi", max_tokens=4096)
+        llm_core.chat(block(65536, limit=131072), "hi")
+        llm_core.chat(block(65536, limit=131072), "hi", max_tokens=4096)
     check("i5 limit above the block is a no-op, never a raise",
           sent(log) == [4096, 65536, 4096], f"sent={sent(log)}")
 
     with patched_post() as log:
-        client.chat(block(65536, limit=131072), "hi", max_tokens=256000,
+        llm_core.chat(block(65536, limit=131072), "hi", max_tokens=256000,
                     enforce_ceiling=False)
     check("i6 synthesis may exceed the block but never the limit",
           sent(log) == [131072], f"sent={sent(log)}")
 
     with patched_post() as log:
-        client.chat(block(128000, limit=None), "hi", max_tokens=256000)
+        llm_core.chat(block(128000, limit=None), "hi", max_tokens=256000)
         b0 = block(128000)
         b0["max_tokens_limit"] = 0
-        client.chat(b0, "hi", max_tokens=256000)
+        llm_core.chat(b0, "hi", max_tokens=256000)
     check("i7 unvalidated limit: null and 0 mean unset, never raise",
           sent(log) == [128000, 128000], f"sent={sent(log)}")
 
 
 def case_j_limit_bounds_the_consensus_synthesis() -> None:
-    """The regression, through the REAL client.chat.
+    """The regression, through the REAL llm.core.chat.
 
-    consensus.chat raises the synthesis to max(task cap, block cap) so an
+    llm.consensus.chat raises the synthesis to max(task cap, block cap) so an
     under-provisioned arbitrator can still merge large candidates. That raise is
     a FLOOR. A declared max_tokens_limit is the one thing it may not cross --
     and this is the exact shape that produced the HTTP 400.
@@ -408,18 +409,18 @@ def case_j_limit_bounds_the_consensus_synthesis() -> None:
                                             block(256000, "m2")],
                              "consensus": [block(128000, "arbiter")]},
                "log_llm": True}
-        consensus._ANNOUNCED.clear()
+        llm_consensus._ANNOUNCED.clear()
         with patched_post() as log:
-            consensus.chat(proj, cfg, "translator", "translate these lines",
+            llm_consensus.chat(proj, cfg, "translator", "translate these lines",
                            json_schema=None, max_tokens=256000)
         check("j1 regression shape: without a limit the synthesis overran",
               sent(log)[-1] == 256000, f"sent={sent(log)}")
 
         cfg["providers"]["consensus"] = [block(128000, "arbiter",
                                                limit=131072)]
-        consensus._ANNOUNCED.clear()
+        llm_consensus._ANNOUNCED.clear()
         with patched_post() as log:
-            consensus.chat(proj, cfg, "translator", "translate these lines",
+            llm_consensus.chat(proj, cfg, "translator", "translate these lines",
                            json_schema=None, max_tokens=256000)
         check("j2 fix: the synthesis is clamped to the declared limit",
               sent(log)[-1] == 131072, f"sent={sent(log)}")
@@ -430,9 +431,9 @@ def case_j_limit_bounds_the_consensus_synthesis() -> None:
         cfg["providers"]["translator"] = [block(256000, "m1",
                                                 limit=131072),
                                           block(256000, "m2")]
-        consensus._ANNOUNCED.clear()
+        llm_consensus._ANNOUNCED.clear()
         with patched_post() as log:
-            consensus.chat(proj, cfg, "translator", "translate these lines",
+            llm_consensus.chat(proj, cfg, "translator", "translate these lines",
                            json_schema=None, max_tokens=256000)
         check("j4 a translator block over its own limit is clamped too",
               sorted(sent(log)[:2]) == [131072, 256000], f"sent={sent(log)}")
@@ -441,18 +442,18 @@ def case_j_limit_bounds_the_consensus_synthesis() -> None:
                                           block(256000, "m2")]
         cfg["providers"]["consensus"] = [block(65536, "arbiter",
                                                limit=262144)]
-        consensus._ANNOUNCED.clear()
+        llm_consensus._ANNOUNCED.clear()
         with patched_post() as log:
-            consensus.chat(proj, cfg, "translator", "translate these lines",
+            llm_consensus.chat(proj, cfg, "translator", "translate these lines",
                            json_schema=None, max_tokens=256000)
         check("j5 a limit above the task cap leaves the floor intact",
               sent(log)[-1] == 256000, f"sent={sent(log)}")
 
         cfg["providers"]["consensus"] = [block(65536, "arbiter",
                                                limit=131072)]
-        consensus._ANNOUNCED.clear()
+        llm_consensus._ANNOUNCED.clear()
         with patched_post() as log:
-            consensus.chat(proj, cfg, "translator", "translate these lines",
+            llm_consensus.chat(proj, cfg, "translator", "translate these lines",
                            json_schema=None, max_tokens=256000)
         check("j6 the floor is then clamped to the provider's real limit",
               sent(log)[-1] == 131072, f"sent={sent(log)}")

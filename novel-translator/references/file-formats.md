@@ -1797,7 +1797,7 @@ made while a chapter is in flight is never overwritten:
   what the stage's `[ok] characters: N updated` line counts from. The stage wraps
   the flush itself, so a failed write (`characters.json could not be written (...) -
   wrote nothing`) warns rather than failing the chapter, and never masks a
-  propagating `client.LLMFatal`.
+  propagating `llm.errors.LLMFatal`.
 
 **Rendering.** `render_section()` builds the injected block: the header
 `[Character Voices]`, one line per matched character —
@@ -3119,21 +3119,21 @@ exit 3, never a traceback). There is no survivor fallback and no partial
 chapter. Two kinds:
 
 - **Irrecoverable, per the provider** — raised on the *first* response, with
-  no retry and no backoff. The numeric fatal table (`client.ZAI_FATAL_CODES`,
+  no retry and no backoff. The numeric fatal table (`llm.retry.ZAI_FATAL_CODES`,
   matched by the body's `error.code` and never by message text) is
   **openai-protocol only** — anthropic protocol blocks have no numeric fatal
   table (anthropic errors are typed, not coded): their retryable failures
   (armed-400 with a non-matching text, `429`, `5xx`) take the ladder below
   and every other failure raises immediately. Z.AI's table
   (<https://docs.z.ai/api-reference/api-code>, transcribed into
-  `client.ZAI_FATAL_CODES`, matched by the body's `error.code` and never by
+  `llm.retry.ZAI_FATAL_CODES`, matched by the body's `error.code` and never by
   message text) covers auth failures (`1000`, `1001`, `1003`, `1005`,
   `1220`), an exhausted balance (`1113`), a request the provider will always
   refuse (`1210`–`1215`, `1221`, `1222`, `1261`), filtered content (`1301`),
   and plan/key problems (`1309`, `1311`, `1313`, `1314`, `1315`). `ping` names
   the code too, so a wrong URL can be told apart from an empty balance.
 - **Exhausted (resumable)** — a `429`, `5xx`, or connection failure that
-  outlasts the ladder raises `client.LLMExhausted`, which is also a
+  outlasts the ladder raises `llm.errors.LLMExhausted`, which is also a
   `PipelineError`: the run stops with exit 4 and the chapter's saved state
   (current stage, completed TRANSLATE chunks) is preserved for a re-run. The
   ladder is configurable through the top-level `retry` object:
@@ -3154,7 +3154,7 @@ chapter. Two kinds:
 The check runs before the guided-JSON fallback, so a `1214` whose message names
 `response_format` cannot drop `response_format` and re-POST the same request.
 
-`client.LLMFatal` inherits from `pipeline.PipelineError`, so a provider failure
+`llm.errors.LLMFatal` inherits from `pipeline.PipelineError`, so a provider failure
 passes through every stage guard's `except PipelineError: raise` untouched
 instead of being absorbed into retry feedback or a `needs-review` chapter.
 Non-provider shape errors are unaffected: a missing template or an unfilled

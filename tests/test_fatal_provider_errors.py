@@ -10,7 +10,7 @@ Two requirements, both about stopping the run:
      fatal error -- it does not degrade to a partial result.
   2. Some provider error codes are irrecoverable, so they must not spend retry
      budget at all: Z.AI's table (https://docs.z.ai/api-reference/api-code) is
-     transcribed into `client.ZAI_FATAL_CODES` and matched by CODE, not by
+     transcribed into `llm.retry.ZAI_FATAL_CODES` and matched by CODE, not by
      message text.
 
 The defect behind (2), from a real run: a consensus block declaring
@@ -35,7 +35,7 @@ What is pinned here:
   * LLMFatal is BOTH an LLMError and a PipelineError, which is what routes it
     through every `except PipelineError: raise` stage guard untouched.
 
-Hermetic: client._openai_client is swapped for a stub whose create() records
+Hermetic: openai_backend._openai_client is swapped for a stub whose create() records
 the effective wire body and raises REAL openai exception instances (httpx2
 responses) from a scripted queue. No network, restore in finally.
 
@@ -58,11 +58,12 @@ import openai
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client, config, pipeline
+from lib import config, pipeline
+from lib.llm import core as llm_core, errors as llm_errors, openai_backend, probe as llm_probe, retry as llm_retry
 from lib.logs import logger
 
 # The shipped attempt budget, read from the policy the client actually uses.
-MAX_ATTEMPTS = client._DEFAULT_RETRY["max_attempts"]
+MAX_ATTEMPTS = llm_retry._DEFAULT_RETRY["max_attempts"]
 
 PASSED = 0
 FAILED: list[str] = []
@@ -88,7 +89,7 @@ def _wire_body(kwargs: dict) -> dict:
 
 
 class StubOpenAI:
-    """client._openai_client stand-in: chat.completions.create(**kwargs)
+    """openai_backend._openai_client stand-in: chat.completions.create(**kwargs)
     records the effective wire body and answers from a scripted queue -- a
     SimpleNamespace payload returns as the 200 completion, an openai
     exception instance is raised verbatim. A single-element script means the
@@ -123,25 +124,25 @@ def no_backoff():
     attempt COUNT is what is under test, not the delay; the delays themselves
     are not asserted anywhere in this file.
     """
-    orig = client._DEFAULT_RETRY
-    client._DEFAULT_RETRY = {**orig, "backoff_seconds": [0, 0, 0], "jitter": 0}
+    orig = llm_retry._DEFAULT_RETRY
+    llm_retry._DEFAULT_RETRY = {**orig, "backoff_seconds": [0, 0, 0], "jitter": 0}
     try:
         yield
     finally:
-        client._DEFAULT_RETRY = orig
+        llm_retry._DEFAULT_RETRY = orig
 
 
 @contextmanager
 def scripted(script: list):
     log = StubOpenAI()
     log.script = list(script)
-    orig = client._openai_client
-    client._openai_client = lambda cfg: log
+    orig = openai_backend._openai_client
+    openai_backend._openai_client = lambda cfg: log
     try:
         with no_backoff():
             yield log
     finally:
-        client._openai_client = orig
+        openai_backend._openai_client = orig
 
 
 def zai(code: str, message: str = "boom", status: int = 400) -> openai.APIStatusError:
@@ -181,7 +182,7 @@ def block(**kw) -> dict:
 
 
 def call(**kw):
-    return client.chat(block(), "hi", json_schema={"type": "object"}, **kw)
+    return llm_core.chat(block(), "hi", json_schema={"type": "object"}, **kw)
 
 
 FATAL_CASES = [
@@ -206,7 +207,7 @@ def case_a_fatal_codes_raise_on_the_first_attempt() -> None:
             except Exception as caught:
                 exc = caught
         check(f"a {code}: raises LLMFatal naming the code",
-              isinstance(exc, client.LLMFatal) and code in str(exc),
+              isinstance(exc, llm_errors.LLMFatal) and code in str(exc),
               f"exc={exc!r}")
         check(f"a {code}: exactly ONE request, no retry budget spent",
               len(log.bodies) == 1, f"posts={len(log.bodies)}")
@@ -228,7 +229,7 @@ def case_b_the_fatal_check_precedes_the_guided_json_fallback() -> None:
         except Exception as caught:
             exc = caught
     check("b1 a 1214 blaming response_format is fatal, not a guided-JSON drop",
-          isinstance(exc, client.LLMFatal), f"exc={exc!r}")
+          isinstance(exc, llm_errors.LLMFatal), f"exc={exc!r}")
     check("b2 response_format was never dropped and re-sent",
           len(log.bodies) == 1
           and "response_format" in log.bodies[0],
@@ -244,7 +245,7 @@ def case_c_recoverable_codes_still_retry() -> None:
             except Exception as caught:
                 exc = caught
         check(f"c {code}: a reset-window/rate-limit code is NOT fatal",
-              not isinstance(exc, client.LLMFatal), f"exc={exc!r}")
+              not isinstance(exc, llm_errors.LLMFatal), f"exc={exc!r}")
         check(f"c {code}: it spends the full retry ladder",
               len(log.bodies) == MAX_ATTEMPTS,
               f"posts={len(log.bodies)}")
@@ -271,10 +272,10 @@ def case_e_unreadable_bodies_never_raise() -> None:
         ("empty code", {"error": {"code": "  "}}),
     ]:
         check(f"e {name}: _fatal_code returns None, no raise",
-              client._fatal_code(payload) is None, "")
+              llm_retry._fatal_code(payload) is None, "")
 
     check("e int code is normalized to a string",
-          client._fatal_code({"error": {"code": 1210}}) == "1210",
+          llm_retry._fatal_code({"error": {"code": 1210}}) == "1210",
           "")
 
     with scripted([plain_error(400, "<html>gateway</html>")] * 8) as log:
@@ -297,17 +298,17 @@ def case_f_the_fatal_channel_rides_pipeline_error() -> None:
     aliasing in pipeline.py is easy to get backwards (subclassing instead of
     aliasing inverts the relationship and silently breaks every guard)."""
     check("f1 LLMFatal is an LLMError (existing handlers still work)",
-          issubclass(client.LLMFatal, client.LLMError), "")
+          issubclass(llm_errors.LLMFatal, llm_errors.LLMError), "")
     check("f2 LLMFatal is a pipeline.PipelineError (stage guards pass it through)",
-          issubclass(client.LLMFatal, pipeline.PipelineError), "")
+          issubclass(llm_errors.LLMFatal, pipeline.PipelineError), "")
     check("f3 pipeline.PipelineError IS lib.errors.PipelineError (aliased, not subclassed)",
-          pipeline.PipelineError is client._PipelineError, "")
+          pipeline.PipelineError is llm_errors._PipelineError, "")
 
     absorbed: list[str] = []
 
     def stage_guard() -> None:
         try:
-            raise client.LLMFatal("dead key")
+            raise llm_errors.LLMFatal("dead key")
         except pipeline.PipelineError:
             absorbed.append("re-raised by the guard")
         except Exception:
@@ -330,8 +331,8 @@ def case_g_exhausted_retries_are_still_llmerror() -> None:
         except Exception as caught:
             exc = caught
     check("g1 an exhausted retry ladder raises LLMError",
-          isinstance(exc, client.LLMError)
-          and not isinstance(exc, client.LLMFatal), f"exc={exc!r}")
+          isinstance(exc, llm_errors.LLMError)
+          and not isinstance(exc, llm_errors.LLMFatal), f"exc={exc!r}")
     check("g2 after exactly _MAX_ATTEMPTS attempts",
           len(log.bodies) == MAX_ATTEMPTS, f"posts={len(log.bodies)}")
 
@@ -344,18 +345,18 @@ def case_h_probe_names_the_business_code() -> None:
     with scripted([zai("1113", "Insufficient balance", status=429)]):
         exc: Exception | None = None
         try:
-            client.probe(b)
+            llm_probe.probe(b)
         except Exception as caught:
             exc = caught
     check("h1 probe names the irrecoverable code",
-          isinstance(exc, client.LLMError) and "1113" in str(exc), f"exc={exc!r}")
+          isinstance(exc, llm_errors.LLMError) and "1113" in str(exc), f"exc={exc!r}")
     check("h2 probe marks it irrecoverable",
           "irrecoverable" in str(exc), f"exc={exc!r}")
 
     with scripted([zai("1302", "Rate limit", status=429)]):
         exc2: Exception | None = None
         try:
-            client.probe(b)
+            llm_probe.probe(b)
         except Exception as caught:
             exc2 = caught
     check("h3 a retryable code is reported without the irrecoverable tag",

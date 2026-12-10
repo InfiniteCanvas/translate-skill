@@ -29,7 +29,8 @@ import json
 from pathlib import Path
 from typing import Callable
 
-from lib import client, glossary, pipeline, project, replace, story, tn, vcs
+from lib import glossary, pipeline, project, replace, story, tn, vcs
+from lib.llm import errors as llm_errors, extract as llm_extract
 from lib.pipeline import fill
 
 
@@ -210,11 +211,11 @@ def recheck_chapters(
                 "tn_generate.md",
             )
             resp = do_chat(prompt)
-            data = client.extract_json(resp)
+            data = llm_extract.extract_json(resp)
             raw_notes = data.get("notes") if isinstance(data, dict) else None
             if not isinstance(raw_notes, list):
                 raise ValueError("expected a 'notes' array")
-        except (client.LLMFatal, client.LLMExhausted):
+        except (llm_errors.LLMFatal, llm_errors.LLMExhausted):
             raise
         except Exception as exc:
             print(f"[tn] {file}: [warn] note generation failed - keeping existing notes: {exc}")

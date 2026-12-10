@@ -12,6 +12,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 from lib import config
 from lib import profile as profile_mod
+from lib.llm import core as llm_core
 
 PASSED = 0
 FAILED: list[str] = []
@@ -63,7 +64,7 @@ def run_generate(proj: Path, cfg: dict, sample_chapters: int,
     """generate_profile with the canned chat installed (records the prompt);
     returns (result, prompt, exc)."""
     captured: dict = {}
-    orig_chat = profile_mod.client.chat
+    orig_chat = llm_core.chat
 
     def fake_chat(provider_cfg, prompt, **kwargs):
         captured["prompt"] = prompt
@@ -71,7 +72,7 @@ def run_generate(proj: Path, cfg: dict, sample_chapters: int,
                            "background": "Stub background."},
                           ensure_ascii=False)
 
-    profile_mod.client.chat = fake_chat
+    llm_core.chat = fake_chat
     try:
         result, exc = None, None
         try:
@@ -80,7 +81,7 @@ def run_generate(proj: Path, cfg: dict, sample_chapters: int,
         except Exception as caught:
             exc = caught
     finally:
-        profile_mod.client.chat = orig_chat
+        llm_core.chat = orig_chat
     return result, captured.get("prompt", ""), exc
 
 

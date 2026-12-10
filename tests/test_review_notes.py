@@ -23,8 +23,8 @@ usage errors).
 Every case builds a full sandbox project (source/, translated/,
 chapters.json, sidecars) inside tempfile.TemporaryDirectory() -- repo
 fixtures are never touched. Model calls are stubbed by swapping
-lib.client.chat via review_notes.client (module-attribute lookup at the
-call site), the same convention as test_glossary_review.py. Files are
+lib.llm.core.chat directly (the call site resolves core.chat on the module
+at call time), the same convention as test_glossary_review.py. Files are
 written with explicit LF newlines so byte-level comparisons are
 deterministic.
 
@@ -46,6 +46,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 from lib import review_notes, tn
+from lib.llm import core as llm_core
 import translate
 
 PASSED = 0
@@ -124,7 +125,7 @@ def write_sidecar(root: Path, file: str, notes: list[dict]) -> None:
 
 def review_cfg(**overrides) -> dict:
     """Minimal cfg the engine accepts; the reviewer provider is never
-    actually called (client.chat is stubbed)."""
+    actually called (llm.core.chat is stubbed)."""
     cfg = {
         "source_lang": "zh", "target_lang": "en", "log_llm": False,
         "providers": {"reviewer": {"base_url": "http://unused", "model": None}},
@@ -135,7 +136,7 @@ def review_cfg(**overrides) -> dict:
 
 def run_with_fake_chat(root: Path, rows_by_call: list, chapters: str | None = None,
                        batch_size: int | None = None, cfg: dict | None = None):
-    """audit_notes with lib.client.chat stubbed per call. rows_by_call: one
+    """audit_notes with llm.core.chat stubbed per call. rows_by_call: one
     entry per expected call -- a dict (returned as JSON) or an Exception
     (raised); calls past the list get an empty findings object, so passing
     [] asserts 'the model is never called'. Returns (result, prompts)."""
@@ -150,13 +151,13 @@ def run_with_fake_chat(root: Path, rows_by_call: list, chapters: str | None = No
             raise step
         return json.dumps(step, ensure_ascii=False)
 
-    orig = review_notes.client.chat
-    review_notes.client.chat = fake_chat
+    orig = llm_core.chat
+    llm_core.chat = fake_chat
     try:
         result = review_notes.audit_notes(
             root, cfg or review_cfg(), chapters=chapters, batch_size=batch_size)
     finally:
-        review_notes.client.chat = orig
+        llm_core.chat = orig
     return result, prompts
 
 
@@ -174,12 +175,12 @@ def run_full_with_fake_chat(root: Path, rows_by_call: list,
             raise step
         return json.dumps(step, ensure_ascii=False)
 
-    orig = review_notes.client.chat
-    review_notes.client.chat = fake_chat
+    orig = llm_core.chat
+    llm_core.chat = fake_chat
     try:
         count = review_notes.review_notes(root, cfg or review_cfg(), **kw)
     finally:
-        review_notes.client.chat = orig
+        llm_core.chat = orig
     return count
 
 
@@ -635,14 +636,14 @@ def case_7_cli_smoke() -> None:
              "reason": "note restates the line", "suggestion": ""},
         ]}
 
-        orig = review_notes.client.chat
-        review_notes.client.chat = (
+        orig = llm_core.chat
+        llm_core.chat = (
             lambda pc, prompt, json_schema=None, temperature=None,
                    max_tokens=None, meta_hook=None, **kwargs: json.dumps(rows))
         try:
             code = translate.main(["review", "notes", "--project", str(root)])
         finally:
-            review_notes.client.chat = orig
+            llm_core.chat = orig
         check("7a cli: review notes via main() exits 0 with findings present",
               code == 0 and (root / "review-report.md").is_file(),
               f"code={code}")

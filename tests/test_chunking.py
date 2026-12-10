@@ -19,7 +19,7 @@ snapshot) and the crash resume both depend on.
 Two caps, deliberately distinct since v012:
   pack_cap = min(translate_max_output_tokens, the tightest translator block's
                 max_tokens) -- the SIZING budget, so no block truncates its part
-  wire_cap = translate_max_output_tokens -- the ceiling SENT, which client.chat
+  wire_cap = translate_max_output_tokens -- the ceiling SENT, which llm.core.chat
                 then lowers per block to that block's own max_tokens
 Collapsing them is what let a chapter be packed for 256k and sent to a
 provider that returns 128k. In these fixtures the provider blocks resolve to

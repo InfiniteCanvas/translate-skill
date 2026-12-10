@@ -33,7 +33,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 from lib import pipeline, tn
-from lib import client  # noqa: F401 - imported so the CLI modules resolve
+from lib.llm import core  # noqa: F401 - imported so the CLI modules resolve
 
 PASSED = 0
 FAILED: list[str] = []

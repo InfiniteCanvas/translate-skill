@@ -3,7 +3,7 @@
     uv run tests/test_patch_flow.py
 
 Drives pipeline.run_chapter with an injected fake for pipeline._chat (and, for
-the fan-out case, for lib.client.chat underneath the real consensus.chat) and
+the fan-out case, for lib.llm.core.chat underneath the real llm.consensus.chat) and
 enforces the pinned goal of the PATCH stage: a FAITH rejection confined to a
 few anchored lines re-translates only those lines and re-verifies the whole
 patched chapter through VALIDATE -> BALANCE -> FAITH; a rejection the selector
@@ -47,7 +47,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from lib import client, config, consensus, findings, pipeline
+from lib import config, findings, pipeline
+from lib.llm import consensus as llm_consensus, core as llm_core
 from lib.logs import dashboard, logger
 
 PASSED = 0
@@ -255,7 +256,7 @@ def run(proj: Path, fake, verify=None, crash_after=None,
     fired = {"done": False}
     verify_calls = {"n": 0}
     real_chat, real_save, real_consensus = (pipeline._chat, pipeline.save_state,
-                                            consensus.chat)
+                                            llm_consensus.chat)
 
     def tracing(draft_dir, file, state):
         real_save(draft_dir, file, state)
@@ -278,7 +279,7 @@ def run(proj: Path, fake, verify=None, crash_after=None,
         pipeline._chat = fake
     pipeline.save_state = tracing
     if stub_consensus:
-        consensus.chat = verify_stub
+        llm_consensus.chat = verify_stub
     buf = io.StringIO()
     outcome = exc = None
     try:
@@ -289,7 +290,7 @@ def run(proj: Path, fake, verify=None, crash_after=None,
     finally:
         pipeline._chat = real_chat
         pipeline.save_state = real_save
-        consensus.chat = real_consensus
+        llm_consensus.chat = real_consensus
     return Result(outcome, buf.getvalue(), exc, saves)
 
 
@@ -911,12 +912,12 @@ def case_6_consensus_patch() -> None:
 
     with tempfile.TemporaryDirectory() as td:
         proj = make_project(Path(td), providers=providers)
-        real = client.chat
-        client.chat = fake_client
+        real = llm_core.chat
+        llm_core.chat = fake_client
         try:
             res = run(proj, None, stub_consensus=False)
         finally:
-            client.chat = real
+            llm_core.chat = real
         patches = [c for c in calls if c["kind"] == "patch"]
         arbs = [c for c in calls if c["kind"] == "arbitrate"]
         patch_arbs = [c for c in arbs if "### Reviewer Issues" in c["prompt"]]

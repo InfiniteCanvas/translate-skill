@@ -70,7 +70,7 @@ pinned-terms list, so a flag stored there would change translation behaviour,
 which is a separate decision.
 
 Failure policy follows lib/review.py: one batch's model failure is reported and
-skipped so a book scan survives a single bad call, while client.LLMFatal still
+skipped so a book scan survives a single bad call, while llm.errors.LLMFatal still
 propagates (a provider that will never answer is not a one-batch problem). Every
 error is returned to the caller, which reports it and exits non-zero -- verify
 never exits 0 over a chapter it failed to check.
@@ -82,7 +82,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from lib import balance, client, config, consensus, glossary, pipeline, project
+from lib import balance, config, glossary, pipeline, project
+from lib.llm import consensus, errors as llm_errors, extract as llm_extract
 from lib.pipeline import _lang_name, fill
 
 JOB = "verify"
@@ -385,7 +386,7 @@ def _verdicts(project_dir: Path, cfg: dict, term: dict,
     """Stage 2 for one term's batch: the confirmed-or-not verdicts keyed by
     chapter, plus an error string when the batch could not be judged.
 
-    One consensus.chat per batch, on the `verify` job -- so a project that fans
+    One llm.consensus.chat per batch, on the `verify` job -- so a project that fans
     `verify` out gets one model per block plus the consensus_verify.md
     arbitration, exactly like every other job.
 
@@ -418,8 +419,8 @@ def _verdicts(project_dir: Path, cfg: dict, term: dict,
                                       template=template),
                               json_schema=schema,
                               chapter=Path(blocks[0]["chapter"]).stem)
-        data = client.extract_json(resp)
-    except (client.LLMFatal, client.LLMExhausted):
+        data = llm_extract.extract_json(resp)
+    except (llm_errors.LLMFatal, llm_errors.LLMExhausted):
         raise
     except Exception as exc:
         return [], f"{label}: {type(exc).__name__}: {exc}"
