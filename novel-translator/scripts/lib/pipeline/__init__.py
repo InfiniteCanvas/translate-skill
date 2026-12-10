@@ -28,7 +28,7 @@ Ctrl-C loses at most the in-flight part.
 Two FAITH-rejection findings are structural -- no retranslation can satisfy
 them, because the constraint they collide with travels with the glossary
 entry, not with the attempt -- and the retry loop treats them differently
-from an ordinary rejection (chapter._handle_overbind):
+from an ordinary rejection (growth._handle_overbind):
 
 - Glossary over-binding, confirmed by the stage-2 investigation
   (glossary.verify.investigate_faith on the glossary_overbind.md rubric) with a
@@ -53,7 +53,8 @@ Facade re-exports for import convenience and API documentation only. Every
 production caller and test resolves names on the defining submodule object
 (pipeline.chat, pipeline.util, pipeline.state, pipeline.templates,
 pipeline.chunking, pipeline.patching, pipeline.schemas, pipeline.events,
-pipeline.chapter); this facade is never a call site.
+pipeline.chapter, pipeline.context, pipeline.stages, pipeline.growth); this
+facade is never a call site.
 
 Re-exports resolve lazily (PEP 562 module __getattr__), the uniform facade
 mechanism across the domain packages: package init stays side-effect-free
@@ -65,7 +66,7 @@ collides with a submodule name, so none is omitted.
 
 from importlib import import_module
 
-_SUBMODULES = ("chat", "util", "state", "schemas", "templates", "chunking", "patching", "events", "chapter")
+_SUBMODULES = ("chat", "util", "state", "schemas", "templates", "chunking", "patching", "events", "chapter", "context", "stages", "growth")
 
 _REEXPORTS = {
     "CHARACTER_UPDATE_SCHEMA": "schemas",
@@ -90,18 +91,18 @@ _REEXPORTS = {
     "_KEY_RE": "util",
     "_SKILL_TEMPLATES": "templates",
     "_TOKEN_CAP_WARNED": "chunking",
-    "_apply_glossary_proposal": "chapter",
+    "_apply_glossary_proposal": "growth",
     "_build_patch_windows": "patching",
     "_cfg_value": "util",
     "_chat": "chat",
     "_check_patch_response": "patching",
     "_check_translator_caps": "chunking",
     "_cited_lines": "chunking",
-    "_contested_term": "chapter",
+    "_contested_term": "growth",
     "_escalated_cap": "chunking",
     "_feedback_section": "templates",
     "_gate_corpus": "templates",
-    "_glossary_terms_snapshot": "chapter",
+    "_glossary_terms_snapshot": "growth",
     "_is_count": "util",
     "_lang_name": "templates",
     "_line_output_cost": "chunking",
@@ -109,23 +110,23 @@ _REEXPORTS = {
     "_notes_report_line": "events",
     "_pack_chunks": "chunking",
     "_patch_max_tokens": "chunking",
-    "_record_term_declines": "chapter",
+    "_record_term_declines": "growth",
     "_render_patch_issues": "patching",
     "_render_patch_windows": "patching",
-    "_save_glossary_changes": "chapter",
+    "_save_glossary_changes": "growth",
     "_select_patch_targets": "patching",
     "_shipped_revisions": "templates",
     "_valid_patch_job": "patching",
-    "apply_contexts": "chapter",
+    "apply_contexts": "growth",
     "background_section": "templates",
     "build_neighbor_section": "templates",
-    "expand_glossary_terms": "chapter",
+    "expand_glossary_terms": "growth",
     "fill": "templates",
-    "glossary_context_context": "chapter",
-    "glossary_expand_context": "chapter",
+    "glossary_context_context": "growth",
+    "glossary_expand_context": "growth",
     "load_state": "state",
     "parse_range": "util",
-    "pending_context_terms": "chapter",
+    "pending_context_terms": "growth",
     "run_chapter": "chapter",
     "run_range": "chapter",
     "save_state": "state",

@@ -61,7 +61,7 @@ from lib.glossary import store as glossary, verify as verify_mod
 from lib.llm import consensus, core as llm_core, errors as llm_errors, extract as llm_extract, probe as llm_probe
 from lib.logs import dashboard, logger, report
 from lib.notes import recheck as tn_recheck, tn
-from lib.pipeline import chapter, chat, schemas, templates, util
+from lib.pipeline import chapter, chat, growth, schemas, templates, util
 from lib.pipeline import state as state_mod
 from lib.review import fix, glossary as review, notes as review_notes
 from lib.story import profile as profile_mod, recap as story, styles as styles_mod
@@ -1632,8 +1632,8 @@ def cmd_glossary_expand(args: argparse.Namespace, project_dir: Path) -> int:
             continue
         tag = f"[CHAPTER_{int(entry.get('number', 0)):04d}]"
         try:
-            ctx = chapter.glossary_expand_context(project_dir, cfg, file, g)
-            got, _skipped_terms = chapter.expand_glossary_terms(
+            ctx = growth.glossary_expand_context(project_dir, cfg, file, g)
+            got, _skipped_terms = growth.expand_glossary_terms(
                 project_dir, cfg, file, int(entry.get("order", 0)), tag, g,
                 template, merge_template, ctx)
             glossary.save(project_dir, g)
@@ -1681,7 +1681,7 @@ def cmd_glossary_context(args: argparse.Namespace, project_dir: Path) -> int:
     manifest = _load_manifest(project_dir)
     paths = project.paths(project_dir)
     g = glossary.load(project_dir)
-    pending = chapter.pending_context_terms(g)
+    pending = growth.pending_context_terms(g)
     if not pending:
         print("[ok] every glossary term already carries a context")
         return 0
@@ -1704,12 +1704,12 @@ def cmd_glossary_context(args: argparse.Namespace, project_dir: Path) -> int:
         if not (paths["translated"] / file).is_file():
             print(f"[glossary] {file}: [warn] skipped - not translated yet")
             continue
-        still_pending = chapter.pending_context_terms(g)
+        still_pending = growth.pending_context_terms(g)
         if not still_pending:
             break
         tag = f"[CHAPTER_{int(entry.get('number', 0)):04d}]"
         try:
-            ctx = chapter.glossary_context_context(
+            ctx = growth.glossary_context_context(
                 project_dir, cfg, file, g, still_pending)
             prompt = templates.fill(template, ctx, "glossary_context.md")
             resp = chat._chat(project_dir, cfg, "glossary", prompt,
@@ -1719,7 +1719,7 @@ def cmd_glossary_context(args: argparse.Namespace, project_dir: Path) -> int:
             contexts = data.get("contexts") if isinstance(data, dict) else None
             if not isinstance(contexts, list):
                 raise ValueError("contexts is not a list")
-            applied, _skipped = chapter.apply_contexts(g, contexts)
+            applied, _skipped = growth.apply_contexts(g, contexts)
             glossary.save(project_dir, g)
         except pipeline.PipelineError:
             glossary.save(project_dir, g)
@@ -1732,7 +1732,7 @@ def cmd_glossary_context(args: argparse.Namespace, project_dir: Path) -> int:
             continue
         written += applied
         print(f"{tag} [ok] wrote {applied} context(s)")
-    left = chapter.pending_context_terms(g)
+    left = growth.pending_context_terms(g)
     _run_end(project_dir, "glossary context", "completed",
              {"written": written, "failed": failed})
     print(f"[ok] glossary context: wrote {written} context(s); "

@@ -1,6 +1,6 @@
 """Tests for the glossary cleanup judgment flow end to end (run_chapter).
 
-The flow under test (pipeline.chapter._cleanup_drift_signals +
+The flow under test (pipeline.growth._cleanup_drift_signals +
 _apply_pending_cleanup, driven by the BALANCE stage): a glossary term the
 translation NEVER renders canonically (src >= 2, tgt == 0) becomes a
 balance drift signal; with glossary_auto_cleanup on (the default), one

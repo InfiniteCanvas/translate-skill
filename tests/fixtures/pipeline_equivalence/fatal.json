@@ -1,0 +1,112 @@
+{
+  "artifacts": {
+    "chapters.json": [
+      {
+        "file": "CHAPTER_0001.md",
+        "number": 1,
+        "order": 0,
+        "status": "in-progress",
+        "suffix": ""
+      }
+    ],
+    "glossary.json": {
+      "terms": []
+    }
+  },
+  "calls": [
+    {
+      "arbitration": null,
+      "chapter": "CHAPTER_0001.md",
+      "job": "translator",
+      "kind": "translate",
+      "max_tokens": 65536,
+      "prompt": "### Terminology\n\nReference the following translations:\n\n(no glossary terms appear in this chapter)\n\n### Task\n\nTranslate the user-facing text within the following JSON data into English, taking the provided background information into consideration.\n\nThe chapter title to translate: \"\"\n\n\n\n\n### Strict Rules\n\n1. Structure Preservation: You MUST preserve the original JSON structure exactly — an array of {\"i\", \"t\"} objects with EXACTLY 3 entries, in the same order. NEVER merge, split, drop, add, or reorder lines. A line whose input text \"t\" is empty must be returned with an empty \"t\".\n2. Strict Non-Translation: NEVER alter the \"i\" values or the key names. Translate ONLY the \"t\" values.\n3. Terminology: wherever a term from the reference translations above appears, render it exactly as given, adapted naturally for grammar (plurals, possessives). Never copy the reference markup itself into the translation.\n4. Style: the translation style must strictly conform to [a faithful literary translation that preserves the original's tone and register].\n5. Delimiters: retain the exact same number of separator lines (……), bracketed notes (【...】), and standalone punctuation — each on its own line, rendered equivalently. Strictly do not omit, escape, or translate these symbols, and pay close attention to their placement.\n6. Inline markdown formatting (**bold**, *italic*, `code`) is preserved on the translated words.\n7. Speech marks: reproduce the source's quotation marks exactly as the speech structure above describes — open a quotation where the source opens one, close it where the source closes one, and give a piece in between no quotation of its own. A piece the source leaves bare is narration, not speech.\n8. Output ONLY the JSON object {\"title\": \"<translated chapter title>\", \"lines\": [{\"i\": <the SAME i as the input line>, \"t\": \"<translation>\"}]} — no text before or after it, no code fences, no explanations.\n\n\n### Source Data\n\n[{\"i\": 1, \"t\": \"这是第一句话。\"}, {\"i\": 2, \"t\": \"这是第二句话。\"}, {\"i\": 3, \"t\": \"这是第三句话。\"}]\n",
+      "schema": "{\"properties\": {\"lines\": {\"items\": {\"properties\": {\"i\": {\"type\": \"integer\"}, \"t\": {\"type\": \"string\"}}, \"required\": [\"i\", \"t\"], \"type\": \"object\"}, \"type\": \"array\"}, \"title\": {\"type\": \"string\"}}, \"required\": [\"title\", \"lines\"], \"type\": \"object\"}"
+    }
+  ],
+  "findings": [],
+  "index": [
+    {
+      "command": "translate",
+      "file": "CHAPTER_0001.md",
+      "number": 1,
+      "phase": "open",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempts": 0,
+      "calls": 0,
+      "elapsed_s": "<ELAPSED>",
+      "outcome": "crashed",
+      "phase": "close",
+      "run_id": "<RUN_ID>",
+      "stages": 0,
+      "tokens": {},
+      "ts": "<TS>"
+    }
+  ],
+  "project_bucket": [],
+  "reports": {
+    "CHAPTER_0001": "# CHAPTER_0001\n\n## Header\n\n- chapter: CHAPTER_0001\n- number: 1\n- source lines: 3\n- outcome: crashed\n- attempts: 0\n- runs covered: 1 (<RUN_ID>)\n\n## Stage timeline\n\n| stage | attempt | round | elapsed_s | began |\n|---|---|---|---|---|\n| TRANSLATE | 1 | 0 | - | <TS> (did not end - see outcome) |\n\n## Gate verdicts\n\n_no gate events recorded_\n\n## Calls\n\n_no model calls recorded_\n"
+  },
+  "runs": [
+    {
+      "exc": {
+        "message": "provider fatal: mock",
+        "type": "LLMFatal"
+      },
+      "outcome": null,
+      "stdout": [
+        "[CHAPTER_0001] [init] TRANSLATE (attempt 1)"
+      ]
+    }
+  ],
+  "saves": [],
+  "tier1": [
+    {
+      "chapter": "CHAPTER_0001.md",
+      "event": "chapter_start",
+      "force": false,
+      "lines": 3,
+      "number": 1,
+      "resume_chunks": 0,
+      "resume_stage": "TRANSLATE",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "TRANSLATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "attempt",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempts": 0,
+      "calls": 0,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "error": "LLMFatal: provider fatal: mock",
+      "event": "chapter_end",
+      "number": 1,
+      "outcome": "crashed",
+      "run_id": "<RUN_ID>",
+      "stages_run": [],
+      "tokens": {},
+      "ts": "<TS>"
+    }
+  ],
+  "tier2": [],
+  "verify_calls": []
+}

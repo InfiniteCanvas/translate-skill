@@ -1,0 +1,1186 @@
+{
+  "artifacts": {
+    "chapters.json": [
+      {
+        "file": "CHAPTER_0001.md",
+        "number": 1,
+        "order": 0,
+        "status": "needs-review",
+        "suffix": ""
+      }
+    ],
+    "draft/CHAPTER_0001.lines.json": {
+      "lines": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "title": "Mock Chapter Title"
+    },
+    "draft/CHAPTER_0001.md": "---\ntitle: Mock Chapter Title\n---\n\nTranslated line 1.\nTranslated line 2.\nTranslated line 3.\n",
+    "draft/CHAPTER_0001.state.json": {
+      "attempt": 2,
+      "feedback": [
+        "the review rejects this rendering",
+        "the review rejects this rendering",
+        "the review rejects this rendering",
+        "glossary pin contested: '灵石' -> 'spirit stone' - the review demanded the canonical rendering, failed the attempt that rendered it, and failed the attempt that declined it again; no retranslation can satisfy both. Adjudicate the glossary entry, then re-run the chapter."
+      ],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": [
+        "It is a spirit stone.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "stage": "FAITH",
+      "term_declines": [
+        [
+          "灵石"
+        ],
+        [],
+        [
+          "灵石"
+        ]
+      ],
+      "title": "Mock Chapter Title",
+      "updated_at": "<TS>"
+    },
+    "glossary.json": {
+      "terms": [
+        {
+          "alt_translations": [],
+          "category": "item",
+          "definition": "A spirit stone.",
+          "source": "灵石",
+          "translation": "spirit stone",
+          "variants": []
+        }
+      ]
+    }
+  },
+  "calls": [
+    {
+      "arbitration": null,
+      "chapter": "CHAPTER_0001.md",
+      "job": "translator",
+      "kind": "translate",
+      "max_tokens": 65536,
+      "prompt": "### Terminology\n\nReference the following translations:\n\n灵石 translates to \"spirit stone\"\n\n### Task\n\nTranslate the user-facing text within the following JSON data into English, taking the provided background information into consideration.\n\nThe chapter title to translate: \"\"\n\n\n\n\n### Strict Rules\n\n1. Structure Preservation: You MUST preserve the original JSON structure exactly — an array of {\"i\", \"t\"} objects with EXACTLY 3 entries, in the same order. NEVER merge, split, drop, add, or reorder lines. A line whose input text \"t\" is empty must be returned with an empty \"t\".\n2. Strict Non-Translation: NEVER alter the \"i\" values or the key names. Translate ONLY the \"t\" values.\n3. Terminology: wherever a term from the reference translations above appears, render it exactly as given, adapted naturally for grammar (plurals, possessives). Never copy the reference markup itself into the translation.\n4. Style: the translation style must strictly conform to [a faithful literary translation that preserves the original's tone and register].\n5. Delimiters: retain the exact same number of separator lines (……), bracketed notes (【...】), and standalone punctuation — each on its own line, rendered equivalently. Strictly do not omit, escape, or translate these symbols, and pay close attention to their placement.\n6. Inline markdown formatting (**bold**, *italic*, `code`) is preserved on the translated words.\n7. Speech marks: reproduce the source's quotation marks exactly as the speech structure above describes — open a quotation where the source opens one, close it where the source closes one, and give a piece in between no quotation of its own. A piece the source leaves bare is narration, not speech.\n8. Output ONLY the JSON object {\"title\": \"<translated chapter title>\", \"lines\": [{\"i\": <the SAME i as the input line>, \"t\": \"<translation>\"}]} — no text before or after it, no code fences, no explanations.\n\n\n### Source Data\n\n[{\"i\": 1, \"t\": \"他捡起一块灵石。\"}, {\"i\": 2, \"t\": \"灵石发光了。\"}, {\"i\": 3, \"t\": \"第三行。\"}]\n",
+      "schema": "{\"properties\": {\"lines\": {\"items\": {\"properties\": {\"i\": {\"type\": \"integer\"}, \"t\": {\"type\": \"string\"}}, \"required\": [\"i\", \"t\"], \"type\": \"object\"}, \"type\": \"array\"}, \"title\": {\"type\": \"string\"}}, \"required\": [\"title\", \"lines\"], \"type\": \"object\"}"
+    },
+    {
+      "arbitration": null,
+      "chapter": "CHAPTER_0001.md",
+      "job": "glossary",
+      "kind": "cleanup",
+      "max_tokens": null,
+      "prompt": "You are curating the translation glossary for a Chinese novel being translated into English.\n\nThe balance check flagged these glossary terms as drift signals: the canonical English rendering never appears in the translation even though the source term appears in the source text.\n\n[Flagged Terms]\n\n- 灵石 translates to \"spirit stone\" — source 2x, canonical rendering 0x\n\n[Sample Source Lines]\n\n他捡起一块灵石。\n灵石发光了。\n\n[Task]\n\nFor each flagged term, decide whether it belongs in a translation glossary. A term belongs if it is one of TWO kinds:\n\n- **Kind 1 — a named entity or a named action**: an expression the story uses for one specific thing — personal names and their aliases, places, sects/organizations, techniques and skills, named artifacts, named cultivation realms or power states — plus titles bound to a name (\"Empress Dowager Zhao\", \"Steward Li\").\n- **Kind 2 — a recurring story term**: an expression this story keeps using for one specific recurring thing, even when its words are ordinary vocabulary — a place the characters return to, an object or place that recurs, a mechanism of the plot, a role the story keeps casting, a phrase the story has fixed an idiom for (the room she sleeps in, the home she lives in, the system she uses, the body she took over, the world inside her space).\n\nFor Kind 2, apply two extra tests before keeping it:\n\n- **Could a translator have chosen differently?** A term with only one possible English rendering cannot drift, so it never needed pinning — that is noise, retire it.\n- **Is the drift a DRIFT or a variation?** If the translation renders the term another reasonable way, that is a variation to reconcile, not grounds for deletion: KEEP it, because the entry is what will hold the rendering steady from here. Retire it only when the source lines show it is generic vocabulary with no fixed referent in this story.\n\n- KEEP Kind 1: named entities and named actions, and the Kind 2 recurring story terms that pass both extra tests.\n- REMOVE everything else: common nouns or verbs, everyday words, generic or unnamed objects, pronouns, transient phrases (e.g. 麦穗 \"wheat stalks\"), and standalone titles, kinship terms, or other ways one character addresses another (\"great grandmother\", \"Empress Dowager\") — delete them even when they recur often, refer to one specific person, or have so far translated consistently.\n\nReturn ONE JSON object:\n{\"decisions\": [{\"source\": \"<term exactly as listed>\", \"keep\": true or false, \"reason\": \"<short English reason>\"}]}\n\nOutput ONLY the JSON object — no code fences, no explanations.\n",
+      "schema": "{\"properties\": {\"decisions\": {\"items\": {\"properties\": {\"keep\": {\"type\": \"boolean\"}, \"reason\": {\"type\": \"string\"}, \"source\": {\"type\": \"string\"}}, \"required\": [\"source\", \"keep\", \"reason\"], \"type\": \"object\"}, \"type\": \"array\"}}, \"required\": [\"decisions\"], \"type\": \"object\"}"
+    },
+    {
+      "arbitration": null,
+      "chapter": "CHAPTER_0001.md",
+      "job": "reviewer",
+      "kind": "faith",
+      "max_tokens": null,
+      "prompt": "You are a strict, skeptical QA reviewer for a Chinese -> English literary translation. Trust nothing; verify every line.\n\n\n\n[Source Text]\n\nEach line is {\"i\": <line number>, \"t\": \"<text>\"}, numbered from 1; the translation below uses the same numbers.\n\n[{\"i\": 1, \"t\": \"他捡起一块灵石。\"}, {\"i\": 2, \"t\": \"灵石发光了。\"}, {\"i\": 3, \"t\": \"第三行。\"}]\n\n[Translation]\n\n[{\"i\": 1, \"t\": \"Translated line 1.\"}, {\"i\": 2, \"t\": \"Translated line 2.\"}, {\"i\": 3, \"t\": \"Translated line 3.\"}]\n\n[Term Consistency Signals]\nHeuristic flags from the glossary balance script — the canonical rendering below was not found in the translation:\n- Glossary term '灵石' must be rendered verbatim as \"spirit stone\" (source has 2 occurrence(s), translation has 0) — use the exact canonical rendering wherever the term appears; do not paraphrase, hyphenate, or vary it.\n\n[Translation Tasks]\n\n1. Compare the translation line by line against the source. Check for omitted or added content, meaning distortions, mistranslations, tone or register shifts, leftover untranslated source text, and lines that do not correspond.\n2. The Term Consistency Signals (when present) are heuristic flags from a counting script, not verdicts. Verify each flagged term against the source: FAIL the translation for a term that was genuinely dropped, paraphrased away, or mistranslated. Do NOT fail when a flag is a legitimate false positive of the counting script: the source term occurs only nested inside a longer compound (e.g. 仙界 inside 修仙界, rendered via a separate glossary entry), the translation uses a legitimate inflection or hyphenation of the canonical rendering, or the term is generic and its natural translation legitimately varies by context.\n3. Evaluate the translation as a whole: would a reader trust it as a faithful rendering of this novel?\n4. Verdict SUCCESS only if the translation is faithful overall; minor style preferences are not failures. A limitation of the source text itself -- wordplay the target language cannot carry, an authorial inconsistency or contradiction -- is also not a failure when the translation handles it as well as the source allows: judging the translation against what a better novel would have said is not this review's job.\n\n[Line Anchors]\n\nAnchor every defect to the line it is on, using the \"i\" shown above. An anchor points at a defect; it never changes what counts as one -- tasks 1-4 alone decide the verdict.\n\n- On FAILURE, every reason is self-contained and starts with \"Line N:\", where N is the \"i\" of the line the defect is on. A problem that belongs to the chapter as a whole rather than to one line -- the register is wrong throughout, the meaning drifts across the chapter -- starts with \"Line 0:\" instead.\n- Every defect also gets exactly one \"issues\" entry with the same \"line\" as its reason. A defect that spans several lines gets one issue per affected line. \"line\": 0 is reserved for those chapter-wide problems.\n- Never anchor an issue to a line whose source \"t\" is empty.\n- \"severity\" never constrains the verdict -- tasks 1-4 alone decide it. Severity only grades the defects of a FAILURE: \"critical\" and \"major\" mark the defects the retranslation must fix, and \"minor\" marks a lesser defect worth fixing alongside them. \"critical\" is an omission, an inverted meaning, untranslated source text, a hallucinated addition, or broken line alignment. \"major\" is a term rendered against the Term Consistency Signals, a wrong pronoun or speaker, or a register break on a specific line.\n- \"category\" is one of \"omission\", \"distortion\", \"terminology\", \"register\", \"untranslated\", \"alignment\".\n\nReturn ONE JSON object: {\"verdict\": \"SUCCESS\" or \"FAILURE\", \"reasons\": [\"Line N: <concrete, actionable reason>\"], \"issues\": [{\"line\": N, \"severity\": \"critical\" or \"major\" or \"minor\", \"category\": \"<one of the categories above>\", \"reason\": \"<the same defect, stated for this line>\"}]}. Only when FAILURE, list every concrete reason and its issue; on SUCCESS both the reasons array and the issues array must be empty. Output ONLY the JSON object.\n",
+      "schema": "{\"additionalProperties\": false, \"properties\": {\"issues\": {\"items\": {\"additionalProperties\": false, \"properties\": {\"category\": {\"enum\": [\"omission\", \"distortion\", \"terminology\", \"register\", \"untranslated\", \"alignment\"], \"type\": \"string\"}, \"line\": {\"type\": \"integer\"}, \"reason\": {\"type\": \"string\"}, \"severity\": {\"enum\": [\"critical\", \"major\", \"minor\"], \"type\": \"string\"}}, \"required\": [\"line\", \"severity\", \"category\", \"reason\"], \"type\": \"object\"}, \"type\": \"array\"}, \"reasons\": {\"items\": {\"type\": \"string\"}, \"type\": \"array\"}, \"verdict\": {\"enum\": [\"SUCCESS\", \"FAILURE\"], \"type\": \"string\"}}, \"required\": [\"verdict\", \"reasons\", \"issues\"], \"type\": \"object\"}"
+    },
+    {
+      "arbitration": null,
+      "chapter": "CHAPTER_0001.md",
+      "job": "translator",
+      "kind": "translate",
+      "max_tokens": 65536,
+      "prompt": "### Terminology\n\nReference the following translations:\n\n灵石 translates to \"spirit stone\"\n\n### Task\n\nTranslate the user-facing text within the following JSON data into English, taking the provided background information into consideration.\n\nThe chapter title to translate: \"\"\n\n\n\n\n### Strict Rules\n\n1. Structure Preservation: You MUST preserve the original JSON structure exactly — an array of {\"i\", \"t\"} objects with EXACTLY 3 entries, in the same order. NEVER merge, split, drop, add, or reorder lines. A line whose input text \"t\" is empty must be returned with an empty \"t\".\n2. Strict Non-Translation: NEVER alter the \"i\" values or the key names. Translate ONLY the \"t\" values.\n3. Terminology: wherever a term from the reference translations above appears, render it exactly as given, adapted naturally for grammar (plurals, possessives). Never copy the reference markup itself into the translation.\n4. Style: the translation style must strictly conform to [a faithful literary translation that preserves the original's tone and register].\n5. Delimiters: retain the exact same number of separator lines (……), bracketed notes (【...】), and standalone punctuation — each on its own line, rendered equivalently. Strictly do not omit, escape, or translate these symbols, and pay close attention to their placement.\n6. Inline markdown formatting (**bold**, *italic*, `code`) is preserved on the translated words.\n7. Speech marks: reproduce the source's quotation marks exactly as the speech structure above describes — open a quotation where the source opens one, close it where the source closes one, and give a piece in between no quotation of its own. A piece the source leaves bare is narration, not speech.\n8. Output ONLY the JSON object {\"title\": \"<translated chapter title>\", \"lines\": [{\"i\": <the SAME i as the input line>, \"t\": \"<translation>\"}]} — no text before or after it, no code fences, no explanations.\n\nNOTE: A previous translation attempt was rejected. Address every issue below; your rejected attempt is reproduced after the feedback (same line numbers as the source data) - fix the flagged problems in it and return the full corrected translation:\n- the review rejects this rendering\n[Rejected Previous Attempt]\n[{\"i\": 1, \"t\": \"Translated line 1.\"}, {\"i\": 2, \"t\": \"Translated line 2.\"}, {\"i\": 3, \"t\": \"Translated line 3.\"}]\n### Source Data\n\n[{\"i\": 1, \"t\": \"他捡起一块灵石。\"}, {\"i\": 2, \"t\": \"灵石发光了。\"}, {\"i\": 3, \"t\": \"第三行。\"}]\n",
+      "schema": "{\"properties\": {\"lines\": {\"items\": {\"properties\": {\"i\": {\"type\": \"integer\"}, \"t\": {\"type\": \"string\"}}, \"required\": [\"i\", \"t\"], \"type\": \"object\"}, \"type\": \"array\"}, \"title\": {\"type\": \"string\"}}, \"required\": [\"title\", \"lines\"], \"type\": \"object\"}"
+    },
+    {
+      "arbitration": null,
+      "chapter": "CHAPTER_0001.md",
+      "job": "reviewer",
+      "kind": "faith",
+      "max_tokens": null,
+      "prompt": "You are a strict, skeptical QA reviewer for a Chinese -> English literary translation. Trust nothing; verify every line.\n\n\n\n[Source Text]\n\nEach line is {\"i\": <line number>, \"t\": \"<text>\"}, numbered from 1; the translation below uses the same numbers.\n\n[{\"i\": 1, \"t\": \"他捡起一块灵石。\"}, {\"i\": 2, \"t\": \"灵石发光了。\"}, {\"i\": 3, \"t\": \"第三行。\"}]\n\n[Translation]\n\n[{\"i\": 1, \"t\": \"It is a spirit stone.\"}, {\"i\": 2, \"t\": \"Translated line 2.\"}, {\"i\": 3, \"t\": \"Translated line 3.\"}]\n\n\n\n[Translation Tasks]\n\n1. Compare the translation line by line against the source. Check for omitted or added content, meaning distortions, mistranslations, tone or register shifts, leftover untranslated source text, and lines that do not correspond.\n2. The Term Consistency Signals (when present) are heuristic flags from a counting script, not verdicts. Verify each flagged term against the source: FAIL the translation for a term that was genuinely dropped, paraphrased away, or mistranslated. Do NOT fail when a flag is a legitimate false positive of the counting script: the source term occurs only nested inside a longer compound (e.g. 仙界 inside 修仙界, rendered via a separate glossary entry), the translation uses a legitimate inflection or hyphenation of the canonical rendering, or the term is generic and its natural translation legitimately varies by context.\n3. Evaluate the translation as a whole: would a reader trust it as a faithful rendering of this novel?\n4. Verdict SUCCESS only if the translation is faithful overall; minor style preferences are not failures. A limitation of the source text itself -- wordplay the target language cannot carry, an authorial inconsistency or contradiction -- is also not a failure when the translation handles it as well as the source allows: judging the translation against what a better novel would have said is not this review's job.\n\n[Line Anchors]\n\nAnchor every defect to the line it is on, using the \"i\" shown above. An anchor points at a defect; it never changes what counts as one -- tasks 1-4 alone decide the verdict.\n\n- On FAILURE, every reason is self-contained and starts with \"Line N:\", where N is the \"i\" of the line the defect is on. A problem that belongs to the chapter as a whole rather than to one line -- the register is wrong throughout, the meaning drifts across the chapter -- starts with \"Line 0:\" instead.\n- Every defect also gets exactly one \"issues\" entry with the same \"line\" as its reason. A defect that spans several lines gets one issue per affected line. \"line\": 0 is reserved for those chapter-wide problems.\n- Never anchor an issue to a line whose source \"t\" is empty.\n- \"severity\" never constrains the verdict -- tasks 1-4 alone decide it. Severity only grades the defects of a FAILURE: \"critical\" and \"major\" mark the defects the retranslation must fix, and \"minor\" marks a lesser defect worth fixing alongside them. \"critical\" is an omission, an inverted meaning, untranslated source text, a hallucinated addition, or broken line alignment. \"major\" is a term rendered against the Term Consistency Signals, a wrong pronoun or speaker, or a register break on a specific line.\n- \"category\" is one of \"omission\", \"distortion\", \"terminology\", \"register\", \"untranslated\", \"alignment\".\n\nReturn ONE JSON object: {\"verdict\": \"SUCCESS\" or \"FAILURE\", \"reasons\": [\"Line N: <concrete, actionable reason>\"], \"issues\": [{\"line\": N, \"severity\": \"critical\" or \"major\" or \"minor\", \"category\": \"<one of the categories above>\", \"reason\": \"<the same defect, stated for this line>\"}]}. Only when FAILURE, list every concrete reason and its issue; on SUCCESS both the reasons array and the issues array must be empty. Output ONLY the JSON object.\n",
+      "schema": "{\"additionalProperties\": false, \"properties\": {\"issues\": {\"items\": {\"additionalProperties\": false, \"properties\": {\"category\": {\"enum\": [\"omission\", \"distortion\", \"terminology\", \"register\", \"untranslated\", \"alignment\"], \"type\": \"string\"}, \"line\": {\"type\": \"integer\"}, \"reason\": {\"type\": \"string\"}, \"severity\": {\"enum\": [\"critical\", \"major\", \"minor\"], \"type\": \"string\"}}, \"required\": [\"line\", \"severity\", \"category\", \"reason\"], \"type\": \"object\"}, \"type\": \"array\"}, \"reasons\": {\"items\": {\"type\": \"string\"}, \"type\": \"array\"}, \"verdict\": {\"enum\": [\"SUCCESS\", \"FAILURE\"], \"type\": \"string\"}}, \"required\": [\"verdict\", \"reasons\", \"issues\"], \"type\": \"object\"}"
+    },
+    {
+      "arbitration": null,
+      "chapter": "CHAPTER_0001.md",
+      "job": "translator",
+      "kind": "translate",
+      "max_tokens": 65536,
+      "prompt": "### Terminology\n\nReference the following translations:\n\n灵石 translates to \"spirit stone\"\n\n### Task\n\nTranslate the user-facing text within the following JSON data into English, taking the provided background information into consideration.\n\nThe chapter title to translate: \"\"\n\n\n\n\n### Strict Rules\n\n1. Structure Preservation: You MUST preserve the original JSON structure exactly — an array of {\"i\", \"t\"} objects with EXACTLY 3 entries, in the same order. NEVER merge, split, drop, add, or reorder lines. A line whose input text \"t\" is empty must be returned with an empty \"t\".\n2. Strict Non-Translation: NEVER alter the \"i\" values or the key names. Translate ONLY the \"t\" values.\n3. Terminology: wherever a term from the reference translations above appears, render it exactly as given, adapted naturally for grammar (plurals, possessives). Never copy the reference markup itself into the translation.\n4. Style: the translation style must strictly conform to [a faithful literary translation that preserves the original's tone and register].\n5. Delimiters: retain the exact same number of separator lines (……), bracketed notes (【...】), and standalone punctuation — each on its own line, rendered equivalently. Strictly do not omit, escape, or translate these symbols, and pay close attention to their placement.\n6. Inline markdown formatting (**bold**, *italic*, `code`) is preserved on the translated words.\n7. Speech marks: reproduce the source's quotation marks exactly as the speech structure above describes — open a quotation where the source opens one, close it where the source closes one, and give a piece in between no quotation of its own. A piece the source leaves bare is narration, not speech.\n8. Output ONLY the JSON object {\"title\": \"<translated chapter title>\", \"lines\": [{\"i\": <the SAME i as the input line>, \"t\": \"<translation>\"}]} — no text before or after it, no code fences, no explanations.\n\nNOTE: A previous translation attempt was rejected. Address every issue below; your rejected attempt is reproduced after the feedback (same line numbers as the source data) - fix the flagged problems in it and return the full corrected translation:\n- the review rejects this rendering\n- the review rejects this rendering\n[Rejected Previous Attempt]\n[{\"i\": 1, \"t\": \"It is a spirit stone.\"}, {\"i\": 2, \"t\": \"Translated line 2.\"}, {\"i\": 3, \"t\": \"Translated line 3.\"}]\n### Source Data\n\n[{\"i\": 1, \"t\": \"他捡起一块灵石。\"}, {\"i\": 2, \"t\": \"灵石发光了。\"}, {\"i\": 3, \"t\": \"第三行。\"}]\n",
+      "schema": "{\"properties\": {\"lines\": {\"items\": {\"properties\": {\"i\": {\"type\": \"integer\"}, \"t\": {\"type\": \"string\"}}, \"required\": [\"i\", \"t\"], \"type\": \"object\"}, \"type\": \"array\"}, \"title\": {\"type\": \"string\"}}, \"required\": [\"title\", \"lines\"], \"type\": \"object\"}"
+    },
+    {
+      "arbitration": null,
+      "chapter": "CHAPTER_0001.md",
+      "job": "glossary",
+      "kind": "cleanup",
+      "max_tokens": null,
+      "prompt": "You are curating the translation glossary for a Chinese novel being translated into English.\n\nThe balance check flagged these glossary terms as drift signals: the canonical English rendering never appears in the translation even though the source term appears in the source text.\n\n[Flagged Terms]\n\n- 灵石 translates to \"spirit stone\" — source 2x, canonical rendering 0x\n\n[Sample Source Lines]\n\n他捡起一块灵石。\n灵石发光了。\n\n[Task]\n\nFor each flagged term, decide whether it belongs in a translation glossary. A term belongs if it is one of TWO kinds:\n\n- **Kind 1 — a named entity or a named action**: an expression the story uses for one specific thing — personal names and their aliases, places, sects/organizations, techniques and skills, named artifacts, named cultivation realms or power states — plus titles bound to a name (\"Empress Dowager Zhao\", \"Steward Li\").\n- **Kind 2 — a recurring story term**: an expression this story keeps using for one specific recurring thing, even when its words are ordinary vocabulary — a place the characters return to, an object or place that recurs, a mechanism of the plot, a role the story keeps casting, a phrase the story has fixed an idiom for (the room she sleeps in, the home she lives in, the system she uses, the body she took over, the world inside her space).\n\nFor Kind 2, apply two extra tests before keeping it:\n\n- **Could a translator have chosen differently?** A term with only one possible English rendering cannot drift, so it never needed pinning — that is noise, retire it.\n- **Is the drift a DRIFT or a variation?** If the translation renders the term another reasonable way, that is a variation to reconcile, not grounds for deletion: KEEP it, because the entry is what will hold the rendering steady from here. Retire it only when the source lines show it is generic vocabulary with no fixed referent in this story.\n\n- KEEP Kind 1: named entities and named actions, and the Kind 2 recurring story terms that pass both extra tests.\n- REMOVE everything else: common nouns or verbs, everyday words, generic or unnamed objects, pronouns, transient phrases (e.g. 麦穗 \"wheat stalks\"), and standalone titles, kinship terms, or other ways one character addresses another (\"great grandmother\", \"Empress Dowager\") — delete them even when they recur often, refer to one specific person, or have so far translated consistently.\n\nReturn ONE JSON object:\n{\"decisions\": [{\"source\": \"<term exactly as listed>\", \"keep\": true or false, \"reason\": \"<short English reason>\"}]}\n\nOutput ONLY the JSON object — no code fences, no explanations.\n",
+      "schema": "{\"properties\": {\"decisions\": {\"items\": {\"properties\": {\"keep\": {\"type\": \"boolean\"}, \"reason\": {\"type\": \"string\"}, \"source\": {\"type\": \"string\"}}, \"required\": [\"source\", \"keep\", \"reason\"], \"type\": \"object\"}, \"type\": \"array\"}}, \"required\": [\"decisions\"], \"type\": \"object\"}"
+    },
+    {
+      "arbitration": null,
+      "chapter": "CHAPTER_0001.md",
+      "job": "reviewer",
+      "kind": "faith",
+      "max_tokens": null,
+      "prompt": "You are a strict, skeptical QA reviewer for a Chinese -> English literary translation. Trust nothing; verify every line.\n\n\n\n[Source Text]\n\nEach line is {\"i\": <line number>, \"t\": \"<text>\"}, numbered from 1; the translation below uses the same numbers.\n\n[{\"i\": 1, \"t\": \"他捡起一块灵石。\"}, {\"i\": 2, \"t\": \"灵石发光了。\"}, {\"i\": 3, \"t\": \"第三行。\"}]\n\n[Translation]\n\n[{\"i\": 1, \"t\": \"Translated line 1.\"}, {\"i\": 2, \"t\": \"Translated line 2.\"}, {\"i\": 3, \"t\": \"Translated line 3.\"}]\n\n[Term Consistency Signals]\nHeuristic flags from the glossary balance script — the canonical rendering below was not found in the translation:\n- Glossary term '灵石' must be rendered verbatim as \"spirit stone\" (source has 2 occurrence(s), translation has 0) — use the exact canonical rendering wherever the term appears; do not paraphrase, hyphenate, or vary it.\n\n[Translation Tasks]\n\n1. Compare the translation line by line against the source. Check for omitted or added content, meaning distortions, mistranslations, tone or register shifts, leftover untranslated source text, and lines that do not correspond.\n2. The Term Consistency Signals (when present) are heuristic flags from a counting script, not verdicts. Verify each flagged term against the source: FAIL the translation for a term that was genuinely dropped, paraphrased away, or mistranslated. Do NOT fail when a flag is a legitimate false positive of the counting script: the source term occurs only nested inside a longer compound (e.g. 仙界 inside 修仙界, rendered via a separate glossary entry), the translation uses a legitimate inflection or hyphenation of the canonical rendering, or the term is generic and its natural translation legitimately varies by context.\n3. Evaluate the translation as a whole: would a reader trust it as a faithful rendering of this novel?\n4. Verdict SUCCESS only if the translation is faithful overall; minor style preferences are not failures. A limitation of the source text itself -- wordplay the target language cannot carry, an authorial inconsistency or contradiction -- is also not a failure when the translation handles it as well as the source allows: judging the translation against what a better novel would have said is not this review's job.\n\n[Line Anchors]\n\nAnchor every defect to the line it is on, using the \"i\" shown above. An anchor points at a defect; it never changes what counts as one -- tasks 1-4 alone decide the verdict.\n\n- On FAILURE, every reason is self-contained and starts with \"Line N:\", where N is the \"i\" of the line the defect is on. A problem that belongs to the chapter as a whole rather than to one line -- the register is wrong throughout, the meaning drifts across the chapter -- starts with \"Line 0:\" instead.\n- Every defect also gets exactly one \"issues\" entry with the same \"line\" as its reason. A defect that spans several lines gets one issue per affected line. \"line\": 0 is reserved for those chapter-wide problems.\n- Never anchor an issue to a line whose source \"t\" is empty.\n- \"severity\" never constrains the verdict -- tasks 1-4 alone decide it. Severity only grades the defects of a FAILURE: \"critical\" and \"major\" mark the defects the retranslation must fix, and \"minor\" marks a lesser defect worth fixing alongside them. \"critical\" is an omission, an inverted meaning, untranslated source text, a hallucinated addition, or broken line alignment. \"major\" is a term rendered against the Term Consistency Signals, a wrong pronoun or speaker, or a register break on a specific line.\n- \"category\" is one of \"omission\", \"distortion\", \"terminology\", \"register\", \"untranslated\", \"alignment\".\n\nReturn ONE JSON object: {\"verdict\": \"SUCCESS\" or \"FAILURE\", \"reasons\": [\"Line N: <concrete, actionable reason>\"], \"issues\": [{\"line\": N, \"severity\": \"critical\" or \"major\" or \"minor\", \"category\": \"<one of the categories above>\", \"reason\": \"<the same defect, stated for this line>\"}]}. Only when FAILURE, list every concrete reason and its issue; on SUCCESS both the reasons array and the issues array must be empty. Output ONLY the JSON object.\n",
+      "schema": "{\"additionalProperties\": false, \"properties\": {\"issues\": {\"items\": {\"additionalProperties\": false, \"properties\": {\"category\": {\"enum\": [\"omission\", \"distortion\", \"terminology\", \"register\", \"untranslated\", \"alignment\"], \"type\": \"string\"}, \"line\": {\"type\": \"integer\"}, \"reason\": {\"type\": \"string\"}, \"severity\": {\"enum\": [\"critical\", \"major\", \"minor\"], \"type\": \"string\"}}, \"required\": [\"line\", \"severity\", \"category\", \"reason\"], \"type\": \"object\"}, \"type\": \"array\"}, \"reasons\": {\"items\": {\"type\": \"string\"}, \"type\": \"array\"}, \"verdict\": {\"enum\": [\"SUCCESS\", \"FAILURE\"], \"type\": \"string\"}}, \"required\": [\"verdict\", \"reasons\", \"issues\"], \"type\": \"object\"}"
+    }
+  ],
+  "findings": [],
+  "index": [
+    {
+      "command": "translate",
+      "file": "CHAPTER_0001.md",
+      "number": 1,
+      "phase": "open",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempts": 3,
+      "calls": 0,
+      "elapsed_s": "<ELAPSED>",
+      "outcome": "needs-review",
+      "phase": "close",
+      "run_id": "<RUN_ID>",
+      "stages": 4,
+      "tokens": {},
+      "ts": "<TS>"
+    }
+  ],
+  "project_bucket": [],
+  "reports": {
+    "CHAPTER_0001": "# CHAPTER_0001\n\n## Header\n\n- chapter: CHAPTER_0001\n- number: 1\n- source lines: 3\n- outcome: needs-review\n- attempts: 3\n- runs covered: 1 (<RUN_ID>)\n\n## Stage timeline\n\n| stage | attempt | round | elapsed_s | began |\n|---|---|---|---|---|\n| TRANSLATE | 1 | 0 | <ELAPSED> | <TS> |\n| VALIDATE | 1 | 0 | <ELAPSED> | <TS> |\n| BALANCE | 1 | 0 | <ELAPSED> | <TS> |\n| FAITH | 1 | 0 | <ELAPSED> | <TS> |\n| TRANSLATE | 2 | 0 | <ELAPSED> | <TS> |\n| VALIDATE | 2 | 0 | <ELAPSED> | <TS> |\n| BALANCE | 2 | 0 | <ELAPSED> | <TS> |\n| FAITH | 2 | 0 | <ELAPSED> | <TS> |\n| TRANSLATE | 3 | 0 | <ELAPSED> | <TS> |\n| VALIDATE | 3 | 0 | <ELAPSED> | <TS> |\n| BALANCE | 3 | 0 | <ELAPSED> | <TS> |\n| FAITH | 3 | 0 | <ELAPSED> | <TS> |\n\n## Gate verdicts\n\n- **FAITH** -> fail\n  - the review rejects this rendering\n- **FAITH** -> fail\n  - the review rejects this rendering\n- **FAITH** -> fail\n  - the review rejects this rendering\n\n## Calls\n\n_no model calls recorded_\n"
+  },
+  "runs": [
+    {
+      "exc": null,
+      "outcome": "needs-review",
+      "stdout": [
+        "[CHAPTER_0001] [init] TRANSLATE (attempt 1)",
+        "[CHAPTER_0001] [init] VALIDATE (attempt 1)",
+        "[CHAPTER_0001] [init] BALANCE (attempt 1)",
+        "[CHAPTER_0001] [warn] balance drift signal: Glossary term '灵石' must be rendered verbatim as \"spirit stone\" (source has 2 occurrence(s), translation has 0) — use the exact canonical rendering wherever the term appears; do not paraphrase, hyphenate, or vary it.",
+        "[CHAPTER_0001] [init] FAITH (attempt 1)",
+        "[CHAPTER_0001] [FAIL] FAITH failed (attempt 1/3)",
+        "[CHAPTER_0001] [init] TRANSLATE (attempt 2)",
+        "[CHAPTER_0001] [init] VALIDATE (attempt 2)",
+        "[CHAPTER_0001] [init] BALANCE (attempt 2)",
+        "[CHAPTER_0001] [init] FAITH (attempt 2)",
+        "[CHAPTER_0001] [FAIL] FAITH failed (attempt 2/3)",
+        "[CHAPTER_0001] [init] TRANSLATE (attempt 3)",
+        "[CHAPTER_0001] [init] VALIDATE (attempt 3)",
+        "[CHAPTER_0001] [init] BALANCE (attempt 3)",
+        "[CHAPTER_0001] [warn] balance drift signal: Glossary term '灵石' must be rendered verbatim as \"spirit stone\" (source has 2 occurrence(s), translation has 0) — use the exact canonical rendering wherever the term appears; do not paraphrase, hyphenate, or vary it.",
+        "[CHAPTER_0001] [init] FAITH (attempt 3)",
+        "[CHAPTER_0001] [FAIL] FAITH failed (attempt 3/3)",
+        "[CHAPTER_0001] [FAIL] feedback: the review rejects this rendering",
+        "[CHAPTER_0001] [FAIL] feedback: the review rejects this rendering",
+        "[CHAPTER_0001] [FAIL] feedback: the review rejects this rendering",
+        "[CHAPTER_0001] [FAIL] feedback: glossary pin contested: '灵石' -> 'spirit stone' - the review demanded the canonical rendering, failed the attempt that rendered it, and failed the attempt that declined it again; no retranslation can satisfy both. Adjudicate the glossary entry, then re-run the chapter.",
+        "[CHAPTER_0001] [FAIL] glossary pin contested: '灵石' -> 'spirit stone' - the review demanded the canonical rendering, failed the attempt that rendered it, and failed the attempt that declined it again; no retranslation can satisfy both. Adjudicate the glossary entry, then re-run the chapter.",
+        "[CHAPTER_0001] [FAIL] stopped retranslation - marked needs-review"
+      ]
+    }
+  ],
+  "saves": [
+    {
+      "attempt": 0,
+      "chunks": [
+        [
+          "Translated line 1.",
+          "Translated line 2.",
+          "Translated line 3."
+        ]
+      ],
+      "feedback": [],
+      "glossary_fixed": [],
+      "lines": null,
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": null,
+      "stage": "TRANSLATE",
+      "term_declines": [],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 0,
+      "feedback": [],
+      "glossary_fixed": [],
+      "lines": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": null,
+      "stage": "VALIDATE",
+      "term_declines": [],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 0,
+      "feedback": [],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": null,
+      "stage": "BALANCE",
+      "term_declines": [],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 0,
+      "feedback": [],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": null,
+      "stage": "FAITH",
+      "term_declines": [],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 1,
+      "chunks": [],
+      "feedback": [
+        "the review rejects this rendering"
+      ],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "stage": "TRANSLATE",
+      "term_declines": [
+        [
+          "灵石"
+        ]
+      ],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 1,
+      "chunks": [
+        [
+          "It is a spirit stone.",
+          "Translated line 2.",
+          "Translated line 3."
+        ]
+      ],
+      "feedback": [
+        "the review rejects this rendering"
+      ],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "stage": "TRANSLATE",
+      "term_declines": [
+        [
+          "灵石"
+        ]
+      ],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 1,
+      "feedback": [
+        "the review rejects this rendering"
+      ],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "It is a spirit stone.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "stage": "VALIDATE",
+      "term_declines": [
+        [
+          "灵石"
+        ]
+      ],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 1,
+      "feedback": [
+        "the review rejects this rendering"
+      ],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "It is a spirit stone.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "stage": "BALANCE",
+      "term_declines": [
+        [
+          "灵石"
+        ]
+      ],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 1,
+      "feedback": [
+        "the review rejects this rendering"
+      ],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "It is a spirit stone.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "stage": "FAITH",
+      "term_declines": [
+        [
+          "灵石"
+        ]
+      ],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 2,
+      "chunks": [],
+      "feedback": [
+        "the review rejects this rendering",
+        "the review rejects this rendering"
+      ],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "It is a spirit stone.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": [
+        "It is a spirit stone.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "stage": "TRANSLATE",
+      "term_declines": [
+        [
+          "灵石"
+        ],
+        []
+      ],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 2,
+      "chunks": [
+        [
+          "Translated line 1.",
+          "Translated line 2.",
+          "Translated line 3."
+        ]
+      ],
+      "feedback": [
+        "the review rejects this rendering",
+        "the review rejects this rendering"
+      ],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "It is a spirit stone.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": [
+        "It is a spirit stone.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "stage": "TRANSLATE",
+      "term_declines": [
+        [
+          "灵石"
+        ],
+        []
+      ],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 2,
+      "feedback": [
+        "the review rejects this rendering",
+        "the review rejects this rendering"
+      ],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": [
+        "It is a spirit stone.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "stage": "VALIDATE",
+      "term_declines": [
+        [
+          "灵石"
+        ],
+        []
+      ],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 2,
+      "feedback": [
+        "the review rejects this rendering",
+        "the review rejects this rendering"
+      ],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": [
+        "It is a spirit stone.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "stage": "BALANCE",
+      "term_declines": [
+        [
+          "灵石"
+        ],
+        []
+      ],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 2,
+      "feedback": [
+        "the review rejects this rendering",
+        "the review rejects this rendering"
+      ],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": [
+        "It is a spirit stone.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "stage": "FAITH",
+      "term_declines": [
+        [
+          "灵石"
+        ],
+        []
+      ],
+      "title": "Mock Chapter Title"
+    },
+    {
+      "attempt": 2,
+      "feedback": [
+        "the review rejects this rendering",
+        "the review rejects this rendering",
+        "the review rejects this rendering",
+        "glossary pin contested: '灵石' -> 'spirit stone' - the review demanded the canonical rendering, failed the attempt that rendered it, and failed the attempt that declined it again; no retranslation can satisfy both. Adjudicate the glossary entry, then re-run the chapter."
+      ],
+      "findings": [],
+      "glossary_fixed": [],
+      "lines": [
+        "Translated line 1.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": [
+        "It is a spirit stone.",
+        "Translated line 2.",
+        "Translated line 3."
+      ],
+      "stage": "FAITH",
+      "term_declines": [
+        [
+          "灵石"
+        ],
+        [],
+        [
+          "灵石"
+        ]
+      ],
+      "title": "Mock Chapter Title"
+    }
+  ],
+  "tier1": [
+    {
+      "chapter": "CHAPTER_0001.md",
+      "event": "chapter_start",
+      "force": false,
+      "lines": 3,
+      "number": 1,
+      "resume_chunks": 0,
+      "resume_stage": "TRANSLATE",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "TRANSLATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "attempt",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "stage",
+      "phase": "end",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "TRANSLATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "VALIDATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "stage",
+      "phase": "end",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "VALIDATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "BALANCE",
+      "ts": "<TS>"
+    },
+    {
+      "chapter": "CHAPTER_0001.md",
+      "drift_signals": [
+        "Glossary term '灵石' must be rendered verbatim as \"spirit stone\" (source has 2 occurrence(s), translation has 0) — use the exact canonical rendering wherever the term appears; do not paraphrase, hyphenate, or vary it."
+      ],
+      "event": "balance_advisory",
+      "over_count": [],
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>",
+      "warnings": []
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "stage",
+      "phase": "end",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "BALANCE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "FAITH",
+      "ts": "<TS>"
+    },
+    {
+      "chapter": "CHAPTER_0001.md",
+      "event": "gate",
+      "reasons": [
+        "the review rejects this rendering"
+      ],
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "FAITH",
+      "ts": "<TS>",
+      "verdict": "fail"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "declined": [
+        "灵石"
+      ],
+      "event": "term_declines",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "calls": 1,
+      "candidates": [
+        "灵石"
+      ],
+      "chapter": "CHAPTER_0001.md",
+      "considered": true,
+      "contaminated_terms": [],
+      "errors": [],
+      "event": "faith_glossary_investigation",
+      "findings": [],
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "stage",
+      "phase": "end",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "FAITH",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "attempt_failed",
+      "feedback": [
+        "the review rejects this rendering"
+      ],
+      "run_id": "<RUN_ID>",
+      "stage": "FAITH",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 2,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "TRANSLATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 2,
+      "chapter": "CHAPTER_0001.md",
+      "event": "attempt",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 2,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "stage",
+      "phase": "end",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "TRANSLATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 2,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "VALIDATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 2,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "stage",
+      "phase": "end",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "VALIDATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 2,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "BALANCE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 2,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "stage",
+      "phase": "end",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "BALANCE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 2,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "FAITH",
+      "ts": "<TS>"
+    },
+    {
+      "chapter": "CHAPTER_0001.md",
+      "event": "gate",
+      "reasons": [
+        "the review rejects this rendering"
+      ],
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "FAITH",
+      "ts": "<TS>",
+      "verdict": "fail"
+    },
+    {
+      "attempt": 2,
+      "chapter": "CHAPTER_0001.md",
+      "declined": [],
+      "event": "term_declines",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 2,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "stage",
+      "phase": "end",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "FAITH",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 2,
+      "chapter": "CHAPTER_0001.md",
+      "event": "attempt_failed",
+      "feedback": [
+        "the review rejects this rendering",
+        "the review rejects this rendering"
+      ],
+      "run_id": "<RUN_ID>",
+      "stage": "FAITH",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 3,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "TRANSLATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 3,
+      "chapter": "CHAPTER_0001.md",
+      "event": "attempt",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 3,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "stage",
+      "phase": "end",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "TRANSLATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 3,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "VALIDATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 3,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "stage",
+      "phase": "end",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "VALIDATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 3,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "BALANCE",
+      "ts": "<TS>"
+    },
+    {
+      "chapter": "CHAPTER_0001.md",
+      "drift_signals": [
+        "Glossary term '灵石' must be rendered verbatim as \"spirit stone\" (source has 2 occurrence(s), translation has 0) — use the exact canonical rendering wherever the term appears; do not paraphrase, hyphenate, or vary it."
+      ],
+      "event": "balance_advisory",
+      "over_count": [],
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>",
+      "warnings": []
+    },
+    {
+      "attempt": 3,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "stage",
+      "phase": "end",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "BALANCE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 3,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "FAITH",
+      "ts": "<TS>"
+    },
+    {
+      "chapter": "CHAPTER_0001.md",
+      "event": "gate",
+      "reasons": [
+        "the review rejects this rendering"
+      ],
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "FAITH",
+      "ts": "<TS>",
+      "verdict": "fail"
+    },
+    {
+      "attempt": 3,
+      "chapter": "CHAPTER_0001.md",
+      "declined": [
+        "灵石"
+      ],
+      "event": "term_declines",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "calls": 1,
+      "candidates": [
+        "灵石"
+      ],
+      "chapter": "CHAPTER_0001.md",
+      "considered": true,
+      "contaminated_terms": [],
+      "errors": [],
+      "event": "faith_glossary_investigation",
+      "findings": [],
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 3,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "stage",
+      "phase": "end",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "FAITH",
+      "ts": "<TS>"
+    },
+    {
+      "chapter": "CHAPTER_0001.md",
+      "decline_history": [
+        [
+          "灵石"
+        ],
+        [],
+        [
+          "灵石"
+        ]
+      ],
+      "event": "term_whipsaw",
+      "pinned": "spirit stone",
+      "run_id": "<RUN_ID>",
+      "term": "灵石",
+      "ts": "<TS>"
+    },
+    {
+      "attempts": 3,
+      "calls": 0,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "chapter_end",
+      "number": 1,
+      "outcome": "needs-review",
+      "run_id": "<RUN_ID>",
+      "stages_run": [
+        "TRANSLATE",
+        "VALIDATE",
+        "BALANCE",
+        "FAITH"
+      ],
+      "tokens": {},
+      "ts": "<TS>"
+    }
+  ],
+  "tier2": [
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "chunk",
+      "hi": 3,
+      "index": 1,
+      "lo": 1,
+      "max_tokens": 65536,
+      "outcome": "ok",
+      "run_id": "<RUN_ID>",
+      "total": 1,
+      "ts": "<TS>"
+    },
+    {
+      "accepted": false,
+      "chapter": "CHAPTER_0001.md",
+      "event": "result",
+      "issues": [],
+      "kind": "faithfulness",
+      "reasons": [
+        "the review rejects this rendering"
+      ],
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>",
+      "verdict": "FAILURE"
+    },
+    {
+      "chapter": "CHAPTER_0001.md",
+      "event": "feedback",
+      "reasons": [
+        "the review rejects this rendering"
+      ],
+      "run_id": "<RUN_ID>",
+      "stage": "FAITH",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "chunk",
+      "hi": 3,
+      "index": 1,
+      "lo": 1,
+      "max_tokens": 65536,
+      "outcome": "ok",
+      "run_id": "<RUN_ID>",
+      "total": 1,
+      "ts": "<TS>"
+    },
+    {
+      "accepted": false,
+      "chapter": "CHAPTER_0001.md",
+      "event": "result",
+      "issues": [],
+      "kind": "faithfulness",
+      "reasons": [
+        "the review rejects this rendering"
+      ],
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>",
+      "verdict": "FAILURE"
+    },
+    {
+      "chapter": "CHAPTER_0001.md",
+      "event": "feedback",
+      "reasons": [
+        "the review rejects this rendering",
+        "the review rejects this rendering"
+      ],
+      "run_id": "<RUN_ID>",
+      "stage": "FAITH",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "chunk",
+      "hi": 3,
+      "index": 1,
+      "lo": 1,
+      "max_tokens": 65536,
+      "outcome": "ok",
+      "run_id": "<RUN_ID>",
+      "total": 1,
+      "ts": "<TS>"
+    },
+    {
+      "accepted": false,
+      "chapter": "CHAPTER_0001.md",
+      "event": "result",
+      "issues": [],
+      "kind": "faithfulness",
+      "reasons": [
+        "the review rejects this rendering"
+      ],
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>",
+      "verdict": "FAILURE"
+    }
+  ],
+  "verify_calls": [
+    {
+      "prompt": "You are auditing ONE pinned glossary rendering against the chapter whose translation was just rejected for faithfulness, to decide whether the ENTRY is the fault and what to do about it.\n\nA project builds a glossary as it translates. Each entry pins ONE rendering for a source term, and every chapter is translated against that pinning. The pinning normally is correct. It fails in one specific way: the entry freezes a sense the source does not always carry -- a homograph, an idiom that contains the term, a common word the entry froze as a name -- and then every translation that OBEYS the pin is unfaithful. No retranslation can fix that, because the constraint travels with the entry: the fix is to the glossary, not to the translation.\n\nYou are given the term (its pinned rendering and definition) and the CONTEXTS where it occurs in this chapter.\n\n<term>\n\n{\n  \"source\": \"灵石\",\n  \"pinned\": \"spirit stone\",\n  \"definition\": \"A spirit stone.\",\n  \"category\": \"item\"\n}\n\n</term>\n\n<contexts>\n\n[1] CHAPTER_0001.md lines 1-3 (source 2 occurrence(s), rendered 0, floor 1)\n  source:\n    1: 他捡起一块灵石。\n    2: 灵石发光了。\n    3: 第三行。\n  translation:\n    1: Translated line 1.\n    2: Translated line 2.\n    3: Translated line 3.\n\n</contexts>\n\nEach context is a span of lines around one or more places the term occurs in this chapter. The source lines are numbered, and the translation lines carry THE SAME numbers, because the translation is line-for-line with its source: line N in one is line N in the other. Use them together. This batch holds 1 context(s) covering 2 occurrence(s) of that term.\n\nThe question, for this chapter:\n\n> Does the pinned rendering fail to cover the sense the SOURCE uses the term in here -- so that forcing the pin would produce a mistranslation?\n\nJudge it as follows.\n\n1. THE SENSE TEST IS SOURCE AGAINST PIN. Read the source lines: what does the term mean at each occurrence in this chapter? A term is over-bound here when the source's use does not mean what the pinned rendering means -- a different referent, a homograph, an idiom containing the term, a title versus a common noun, a technical sense versus an ordinary one. It is safe when every occurrence in this chapter carries the pinned sense.\n2. THE TRANSLATION IS EVIDENCE, NOT THE VERDICT. A translation that avoided the pin and rendered the sense naturally shows the pin does not fit. A translation that obeyed the pin and reads wrong confirms it. But the translation is one translator's response and may itself be wrong; the entry is judged against the source.\n3. THE COUNTS ARE A QUESTION-GENERATOR, NOT A CHARGE. Each context reached you because the translation rendered the pinned form fewer times than a coverage floor. That happens constantly for innocent reasons: English does not repeat a noun where the source language repeats it, and a term was legitimately paraphrased or rendered as a pronoun. Low usage alone is NEVER evidence that the entry is at fault.\n4. DO NOT FLAG STYLE. Register, word choice, and how natural the target text reads are out of scope. Only a wrong meaning counts.\n5. WHEN IN DOUBT, ANSWER FALSE. A true verdict with a retire action deletes a glossary entry that every later chapter would otherwise be translated against; a wrong retirement is expensive to notice and undo.\n\nWhen \"mistranslates\" is true, you must ALSO return the remedy as \"action\":\n\n- \"retire\" -- the ENTRY is what is wrong: the pinned sense does not cover any occurrence in this chapter, so no translation under this entry can be faithful here. Deleting the entry lets the term translate naturally again; where the term is legitimately a name of something specific, a longer compound that names that thing usually already has its own entry.\n- \"keep\" -- the fault is narrower than the entry: the pinning is defensible for the term but this chapter needs an alternative rendering, a definition tweak, or the source itself is special. That is a human decision, not an automatic deletion. When in doubt between the two, \"keep\".\n\nReturn ONLY this JSON object, one verdict per chapter you were given a context for:\n\n{\n  \"verdicts\": [\n    {\"source\": \"<the term, exactly as given above>\", \"chapter\": \"<the chapter file name, exactly as given in its context>\", \"mistranslates\": true or false, \"action\": \"retire\" or \"keep\", \"reason\": \"<one or two sentences: what the source does with this term here, and why the pin does or does not cover it>\"}\n  ]\n}\n",
+      "schema": "{\"properties\": {\"verdicts\": {\"items\": {\"properties\": {\"action\": {\"enum\": [\"retire\", \"keep\"], \"type\": \"string\"}, \"chapter\": {\"type\": \"string\"}, \"mistranslates\": {\"type\": \"boolean\"}, \"reason\": {\"type\": \"string\"}, \"source\": {\"type\": \"string\"}}, \"required\": [\"source\", \"chapter\", \"mistranslates\", \"reason\"], \"type\": \"object\"}, \"type\": \"array\"}}, \"required\": [\"verdicts\"], \"type\": \"object\"}"
+    },
+    {
+      "prompt": "You are auditing ONE pinned glossary rendering against the chapter whose translation was just rejected for faithfulness, to decide whether the ENTRY is the fault and what to do about it.\n\nA project builds a glossary as it translates. Each entry pins ONE rendering for a source term, and every chapter is translated against that pinning. The pinning normally is correct. It fails in one specific way: the entry freezes a sense the source does not always carry -- a homograph, an idiom that contains the term, a common word the entry froze as a name -- and then every translation that OBEYS the pin is unfaithful. No retranslation can fix that, because the constraint travels with the entry: the fix is to the glossary, not to the translation.\n\nYou are given the term (its pinned rendering and definition) and the CONTEXTS where it occurs in this chapter.\n\n<term>\n\n{\n  \"source\": \"灵石\",\n  \"pinned\": \"spirit stone\",\n  \"definition\": \"A spirit stone.\",\n  \"category\": \"item\"\n}\n\n</term>\n\n<contexts>\n\n[1] CHAPTER_0001.md lines 1-3 (source 2 occurrence(s), rendered 0, floor 1)\n  source:\n    1: 他捡起一块灵石。\n    2: 灵石发光了。\n    3: 第三行。\n  translation:\n    1: Translated line 1.\n    2: Translated line 2.\n    3: Translated line 3.\n\n</contexts>\n\nEach context is a span of lines around one or more places the term occurs in this chapter. The source lines are numbered, and the translation lines carry THE SAME numbers, because the translation is line-for-line with its source: line N in one is line N in the other. Use them together. This batch holds 1 context(s) covering 2 occurrence(s) of that term.\n\nThe question, for this chapter:\n\n> Does the pinned rendering fail to cover the sense the SOURCE uses the term in here -- so that forcing the pin would produce a mistranslation?\n\nJudge it as follows.\n\n1. THE SENSE TEST IS SOURCE AGAINST PIN. Read the source lines: what does the term mean at each occurrence in this chapter? A term is over-bound here when the source's use does not mean what the pinned rendering means -- a different referent, a homograph, an idiom containing the term, a title versus a common noun, a technical sense versus an ordinary one. It is safe when every occurrence in this chapter carries the pinned sense.\n2. THE TRANSLATION IS EVIDENCE, NOT THE VERDICT. A translation that avoided the pin and rendered the sense naturally shows the pin does not fit. A translation that obeyed the pin and reads wrong confirms it. But the translation is one translator's response and may itself be wrong; the entry is judged against the source.\n3. THE COUNTS ARE A QUESTION-GENERATOR, NOT A CHARGE. Each context reached you because the translation rendered the pinned form fewer times than a coverage floor. That happens constantly for innocent reasons: English does not repeat a noun where the source language repeats it, and a term was legitimately paraphrased or rendered as a pronoun. Low usage alone is NEVER evidence that the entry is at fault.\n4. DO NOT FLAG STYLE. Register, word choice, and how natural the target text reads are out of scope. Only a wrong meaning counts.\n5. WHEN IN DOUBT, ANSWER FALSE. A true verdict with a retire action deletes a glossary entry that every later chapter would otherwise be translated against; a wrong retirement is expensive to notice and undo.\n\nWhen \"mistranslates\" is true, you must ALSO return the remedy as \"action\":\n\n- \"retire\" -- the ENTRY is what is wrong: the pinned sense does not cover any occurrence in this chapter, so no translation under this entry can be faithful here. Deleting the entry lets the term translate naturally again; where the term is legitimately a name of something specific, a longer compound that names that thing usually already has its own entry.\n- \"keep\" -- the fault is narrower than the entry: the pinning is defensible for the term but this chapter needs an alternative rendering, a definition tweak, or the source itself is special. That is a human decision, not an automatic deletion. When in doubt between the two, \"keep\".\n\nReturn ONLY this JSON object, one verdict per chapter you were given a context for:\n\n{\n  \"verdicts\": [\n    {\"source\": \"<the term, exactly as given above>\", \"chapter\": \"<the chapter file name, exactly as given in its context>\", \"mistranslates\": true or false, \"action\": \"retire\" or \"keep\", \"reason\": \"<one or two sentences: what the source does with this term here, and why the pin does or does not cover it>\"}\n  ]\n}\n",
+      "schema": "{\"properties\": {\"verdicts\": {\"items\": {\"properties\": {\"action\": {\"enum\": [\"retire\", \"keep\"], \"type\": \"string\"}, \"chapter\": {\"type\": \"string\"}, \"mistranslates\": {\"type\": \"boolean\"}, \"reason\": {\"type\": \"string\"}, \"source\": {\"type\": \"string\"}}, \"required\": [\"source\", \"chapter\", \"mistranslates\", \"reason\"], \"type\": \"object\"}, \"type\": \"array\"}}, \"required\": [\"verdicts\"], \"type\": \"object\"}"
+    }
+  ]
+}

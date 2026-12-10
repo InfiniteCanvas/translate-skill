@@ -1,0 +1,70 @@
+{
+  "artifacts": {
+    "chapters.json": [
+      {
+        "file": "CHAPTER_0001.md",
+        "number": 1,
+        "order": 0,
+        "status": "needs-review",
+        "suffix": ""
+      }
+    ],
+    "glossary.json": {
+      "terms": []
+    }
+  },
+  "calls": [],
+  "findings": [],
+  "index": [
+    {
+      "command": "translate",
+      "file": "CHAPTER_0001.md",
+      "number": 1,
+      "phase": "open",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempts": 0,
+      "calls": 0,
+      "elapsed_s": "<ELAPSED>",
+      "outcome": "needs-review",
+      "phase": "close",
+      "run_id": "<RUN_ID>",
+      "stages": 0,
+      "tokens": {},
+      "ts": "<TS>"
+    }
+  ],
+  "project_bucket": [],
+  "reports": {
+    "CHAPTER_0001": "# CHAPTER_0001\n\n## Header\n\n- chapter: CHAPTER_0001\n- number: 1\n- outcome: needs-review\n- attempts: 0\n- runs covered: 1 (<RUN_ID>)\n\n## Stage timeline\n\n_no stage events recorded_\n\n## Gate verdicts\n\n_no gate events recorded_\n\n## Calls\n\n_no model calls recorded_\n"
+  },
+  "runs": [
+    {
+      "exc": null,
+      "outcome": "needs-review",
+      "stdout": [
+        "[CHAPTER_0001] [warn] CHAPTER_0001.md: source chapter has no content - marked needs-review"
+      ]
+    }
+  ],
+  "saves": [],
+  "tier1": [
+    {
+      "attempts": 0,
+      "calls": 0,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "chapter_end",
+      "number": 1,
+      "outcome": "needs-review",
+      "run_id": "<RUN_ID>",
+      "stages_run": [],
+      "tokens": {},
+      "ts": "<TS>"
+    }
+  ],
+  "tier2": [],
+  "verify_calls": []
+}

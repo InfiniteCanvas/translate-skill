@@ -10,7 +10,7 @@ below prints [warn] and returns 1. Empty TERM and negative --min are
 CliErrors; a --chapters spec that matches nothing raises
 errors.PipelineError through parse_range.
 
-The occurrence gate (chapter._apply_glossary_proposal) applies one
+The occurrence gate (growth._apply_glossary_proposal) applies one
 GLOSSARY_EXPAND proposal: retired sources are skipped first, then proposals
 matching an existing entry by source merge in -- the entry's source is
 never re-counted, but every NEW variant the re-proposal carries is gated
@@ -114,7 +114,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 from lib import config, errors, project
-from lib.pipeline import chapter, chat, templates
+from lib.pipeline import chapter, chat, growth, templates
 from lib.glossary import balance, store as glossary
 import translate
 from translate import CliError
@@ -388,7 +388,7 @@ def proposal(src: str, tr: str = "Spirit Term", **extra) -> dict:
 
 
 def case_9_gate() -> None:
-    """chapter._apply_glossary_proposal: every proposal whose source is not
+    """growth._apply_glossary_proposal: every proposal whose source is not
     an existing entry is gated -- nickname absorption included. Skips below
     the threshold with the exact line (a below-threshold nickname is dropped
     BEFORE it can become a variant); adds at >= the threshold (origin
@@ -402,7 +402,7 @@ def case_9_gate() -> None:
 
         g: dict = {"terms": []}
         _r, out, exc = capture(
-            chapter._apply_glossary_proposal, g, proposal("荒塔"), 2, {},
+            growth._apply_glossary_proposal, g, proposal("荒塔"), 2, {},
             "", "[t]", proj, corpus="荒塔立在城东。", min_occurrences=3)
         check("9a gate: 1 < 3 -> exact skip line, glossary unchanged",
               exc is None
@@ -413,7 +413,7 @@ def case_9_gate() -> None:
 
         g2: dict = {"terms": []}
         _r, out2, exc2 = capture(
-            chapter._apply_glossary_proposal, g2,
+            growth._apply_glossary_proposal, g2,
             proposal("荒塔", variants=["古塔"]), 2, {}, "", "[t]", proj,
             corpus="荒塔。荒塔之下。再望荒塔。", min_occurrences=3)
         added = g2["terms"][0] if g2.get("terms") else {}
@@ -431,7 +431,7 @@ def case_9_gate() -> None:
 
         g3: dict = {"terms": []}
         _r, _out3, exc3 = capture(
-            chapter._apply_glossary_proposal, g3, proposal("荒塔"), 2, {},
+            growth._apply_glossary_proposal, g3, proposal("荒塔"), 2, {},
             "", "[t]", proj, corpus="", min_occurrences=0)
         check("9d gate: min_occurrences 0 adds with an empty corpus",
               exc3 is None and [t.get("source") for t in g3["terms"]] == ["荒塔"],
@@ -443,7 +443,7 @@ def case_9_gate() -> None:
                     "first_seen_chapter": 0}
         g4: dict = {"terms": [dict(existing)]}
         _r, out4, exc4 = capture(
-            chapter._apply_glossary_proposal, g4, proposal("荒塔"), 2, {},
+            growth._apply_glossary_proposal, g4, proposal("荒塔"), 2, {},
             "", "[t]", proj, corpus="", min_occurrences=3)
         check("9e gate: same-translation re-proposal not gated (0 occurrences)",
               exc4 is None and "skip" not in out4
@@ -456,7 +456,7 @@ def case_9_gate() -> None:
                  "first_seen_chapter": 0}
         g5: dict = {"terms": [dict(known)]}
         _r, out5, exc5 = capture(
-            chapter._apply_glossary_proposal, g5, proposal("小丫", "Pei Xiaoya"),
+            growth._apply_glossary_proposal, g5, proposal("小丫", "Pei Xiaoya"),
             2, {}, "", "[t]", proj, corpus="小丫笑了。", min_occurrences=3)
         check("9f gate: below-threshold nickname dropped before absorption",
               exc5 is None and len(g5["terms"]) == 1
@@ -467,7 +467,7 @@ def case_9_gate() -> None:
 
         g5b: dict = {"terms": [dict(known)]}
         _r, out5b, exc5b = capture(
-            chapter._apply_glossary_proposal, g5b,
+            growth._apply_glossary_proposal, g5b,
             proposal("小丫", "Pei Xiaoya"), 2, {}, "", "[t]", proj,
             corpus="小丫。小丫和小丫。", min_occurrences=3)
         check("9f2 gate: nickname at the threshold absorbed as a variant",
@@ -479,7 +479,7 @@ def case_9_gate() -> None:
 
         g5c: dict = {"terms": [dict(known)]}
         _r, out5c, exc5c = capture(
-            chapter._apply_glossary_proposal, g5c,
+            growth._apply_glossary_proposal, g5c,
             proposal("裴小丫", "Pei Xiaoya", variants=["未命中的词"]), 2, {},
             "", "[t]", proj, corpus="", min_occurrences=3)
         check("9f3 gate: zero-occurrence new variant dropped, exact line",
@@ -491,7 +491,7 @@ def case_9_gate() -> None:
 
         g5d: dict = {"terms": [dict(known)]}
         _r, out5d, exc5d = capture(
-            chapter._apply_glossary_proposal, g5d,
+            growth._apply_glossary_proposal, g5d,
             proposal("裴小丫", "Pei Xiaoya", variants=["小丫"]), 2, {}, "",
             "[t]", proj, corpus="小丫。小丫和小丫。", min_occurrences=3)
         check("9f4 gate: threshold-meeting new variant absorbed as before",
@@ -503,7 +503,7 @@ def case_9_gate() -> None:
         known_v = dict(known, variants=["小丫"])
         g5e: dict = {"terms": [dict(known_v)]}
         _r, out5e, exc5e = capture(
-            chapter._apply_glossary_proposal, g5e,
+            growth._apply_glossary_proposal, g5e,
             proposal("裴小丫", "Pei Xiaoya", variants=["小丫"]), 2, {}, "",
             "[t]", proj, corpus="", min_occurrences=3)
         check("9f5 gate: already-present variant not re-gated, silent no-op",
@@ -513,7 +513,7 @@ def case_9_gate() -> None:
 
         g5f: dict = {"terms": [dict(known)]}
         _r, out5f, exc5f = capture(
-            chapter._apply_glossary_proposal, g5f,
+            growth._apply_glossary_proposal, g5f,
             proposal("裴小丫", "Pei Xiaoya", variants=["裴小丫"]), 2, {}, "",
             "[t]", proj, corpus="", min_occurrences=3)
         check("9f6 gate: source-equal variant dropped ungated, no skip line",
@@ -523,7 +523,7 @@ def case_9_gate() -> None:
 
         g6: dict = {"terms": [], "retired": ["废丹"]}
         _r, out6, exc6 = capture(
-            chapter._apply_glossary_proposal, g6, proposal("废丹"), 2, {},
+            growth._apply_glossary_proposal, g6, proposal("废丹"), 2, {},
             "", "[t]", proj, corpus="", min_occurrences=3)
         check("9g gate: retired term skipped first, nothing added",
               exc6 is None
@@ -533,7 +533,7 @@ def case_9_gate() -> None:
 
         g7: dict = {"terms": []}
         _r, out7, exc7 = capture(
-            chapter._apply_glossary_proposal, g7,
+            growth._apply_glossary_proposal, g7,
             proposal("荒塔", category="person"), 2, {}, "", "[t]", proj,
             corpus="", min_occurrences=0)
         check("9h gate: known category 'person' stored verbatim, no warn",
@@ -543,7 +543,7 @@ def case_9_gate() -> None:
               f"exc={exc7!r} out={out7!r} terms={g7.get('terms')}")
         g8: dict = {"terms": []}
         _r, out8, exc8 = capture(
-            chapter._apply_glossary_proposal, g8,
+            growth._apply_glossary_proposal, g8,
             proposal("古塔", category="unit"), 2, {}, "", "[t]", proj,
             corpus="", min_occurrences=0)
         check("9h2 gate: 'unit' stored verbatim with the guide-only warn",
@@ -557,7 +557,7 @@ def case_9_gate() -> None:
 
         g9: dict = {"terms": []}
         _r, out9, exc9 = capture(
-            chapter._apply_glossary_proposal, g9,
+            growth._apply_glossary_proposal, g9,
             proposal("荒塔", category="faction"), 2, {}, "", "[t]", proj,
             corpus="", min_occurrences=0)
         check("9i gate: unknown category 'faction' coerced to 'other'",
@@ -572,7 +572,7 @@ def case_9_gate() -> None:
 
         g10: dict = {"terms": []}
         _r, _out10, exc10 = capture(
-            chapter._apply_glossary_proposal, g10,
+            growth._apply_glossary_proposal, g10,
             proposal("荒塔", category=None), 2, {}, "", "[t]", proj,
             corpus="", min_occurrences=0)
         check("9j gate: absent category keeps the ValueError skip",
@@ -628,13 +628,13 @@ def case_10_gate_corpus_cache() -> None:
 
         g_cached: dict = {"terms": []}
         _r, out_cached, _e = capture(
-            chapter._apply_glossary_proposal, g_cached, proposal("山谷"),
+            growth._apply_glossary_proposal, g_cached, proposal("山谷"),
             2, {}, "", "[t]", proj1,
             corpus=templates._gate_corpus(proj1), min_occurrences=3)
         templates._GATE_CORPUS.clear()
         g_fresh: dict = {"terms": []}
         _r, out_fresh, _e = capture(
-            chapter._apply_glossary_proposal, g_fresh, proposal("山谷"),
+            growth._apply_glossary_proposal, g_fresh, proposal("山谷"),
             2, {}, "", "[t]", proj1,
             corpus=templates._gate_corpus(proj1), min_occurrences=3)
         check("10f cache: skip line identical against cached vs rebuilt corpus",
@@ -645,7 +645,7 @@ def case_10_gate_corpus_cache() -> None:
               f"cached={out_cached!r} fresh={out_fresh!r}")
         g_min1: dict = {"terms": []}
         _r, out_min1, _e = capture(
-            chapter._apply_glossary_proposal, g_min1, proposal("山谷"),
+            growth._apply_glossary_proposal, g_min1, proposal("山谷"),
             2, {}, "", "[t]", proj1,
             corpus=templates._gate_corpus(proj1), min_occurrences=1)
         check("10g cache: threshold unchanged (min 1 adds the same term)",
@@ -836,7 +836,7 @@ def case_12_merge_category_coercion() -> None:
                 {"translation": "Desolate Tower", "category": "faction"})
             g: dict = {"terms": [dict(existing)]}
             _r, out, exc = capture(
-                chapter._apply_glossary_proposal, g,
+                growth._apply_glossary_proposal, g,
                 proposal("荒塔", "Spirit Term"), 2, {}, "", "[t]", proj,
                 corpus="", min_occurrences=3)
             check("12a merge: unknown echoed category stored as 'other'",
@@ -853,7 +853,7 @@ def case_12_merge_category_coercion() -> None:
             chat._chat = fake_chat_factory({"translation": "Desolate Tower"})
             g2: dict = {"terms": [dict(existing)]}
             _r, out2, exc2 = capture(
-                chapter._apply_glossary_proposal, g2,
+                growth._apply_glossary_proposal, g2,
                 proposal("荒塔", "Spirit Term"), 2, {}, "", "[t]", proj,
                 corpus="", min_occurrences=3)
             check("12c merge: omitted category -> no warn, category preserved",
@@ -866,7 +866,7 @@ def case_12_merge_category_coercion() -> None:
                 {"translation": "Desolate Tower", "category": "unit"})
             g3: dict = {"terms": [dict(existing)]}
             _r, out3, exc3 = capture(
-                chapter._apply_glossary_proposal, g3,
+                growth._apply_glossary_proposal, g3,
                 proposal("荒塔", "Spirit Term"), 2, {}, "", "[t]", proj,
                 corpus="", min_occurrences=3)
             check("12d merge: 'unit' with a surviving translation stored",
@@ -885,7 +885,7 @@ def case_12_merge_category_coercion() -> None:
             chat._chat = fake_chat_factory({"category": "unit"})
             g4: dict = {"terms": [dict(empty_tr)]}
             _r, out4, exc4 = capture(
-                chapter._apply_glossary_proposal, g4,
+                growth._apply_glossary_proposal, g4,
                 proposal("荒塔", "Spirit Term"), 2, {}, "", "[t]", proj,
                 corpus="", min_occurrences=3)
             check("12f merge: echoed 'unit' on an empty translation no warn",

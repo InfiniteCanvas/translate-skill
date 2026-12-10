@@ -41,7 +41,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 from lib import config
-from lib.pipeline import chapter, chat
+from lib.pipeline import chapter, chat, growth
 from lib.glossary import store as glossary
 from lib.logs import logger
 
@@ -188,7 +188,7 @@ def case_unit_shapes() -> None:
     left alone."""
     g = {"terms": [{"source": "甲", "translation": "A"},
                    {"source": "乙", "translation": "B"}]}
-    snap = chapter._glossary_terms_snapshot(g)
+    snap = growth._glossary_terms_snapshot(g)
     check("3a the snapshot keys by source",
           snap == {"甲": {"source": "甲", "translation": "A"},
                    "乙": {"source": "乙", "translation": "B"}},
@@ -207,7 +207,7 @@ def case_unit_shapes() -> None:
         live = {"terms": [{"source": "甲", "translation": "A2"},
                           {"source": "丙", "translation": "C"}],
                 "retired": ["乙"]}
-        chapter._save_glossary_changes(proj, live, snap)
+        growth._save_glossary_changes(proj, live, snap)
         out = glossary.load(proj)
         by_src = {t["source"]: t["translation"] for t in out["terms"]}
         check("3b the changed entry was written",

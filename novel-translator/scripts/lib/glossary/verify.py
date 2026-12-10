@@ -743,7 +743,7 @@ def investigate_faith(project_dir: Path, cfg: dict, g: dict, chapter: str,
     nothing and flips no status, because the caller is mid-translate and the
     chapter is already headed for needs-review by the FAITH gate itself --
     what the caller does with a confirmed action is pipeline policy
-    (pipeline.chapter._handle_overbind), not this function's.
+    (pipeline.growth._handle_overbind), not this function's.
     """
     root = Path(project_dir)
     empty = {"considered": False, "candidates": [], "findings": [],

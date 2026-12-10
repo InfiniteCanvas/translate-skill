@@ -1,6 +1,6 @@
 """Tests for the FAITH-rejection remediation policy (run_chapter).
 
-The policy under test (pipeline.chapter._record_term_declines + _contested_term +
+The policy under test (pipeline.growth._record_term_declines + _contested_term +
 _handle_overbind, driven by the FAITH stage): a rejection whose review reasons
 retranslation cannot fix now has two structural exits, and one ordinary one.
 
@@ -59,7 +59,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 from lib import config, project
-from lib.pipeline import chapter
+from lib.pipeline import chapter, growth
 from lib.pipeline import chat as chat_mod
 from lib.glossary import store as glossary, verify
 from lib.llm import consensus as llm_consensus
@@ -435,7 +435,7 @@ def case_e_whipsaw_exempts_a_just_retired_term() -> None:
 def case_f_unit_shapes() -> None:
     """_contested_term's sawtooth contract and the action aggregation in
     _merge/_contamination (keep-wins across batches and chapters)."""
-    contested = chapter._contested_term
+    contested = growth._contested_term
     check("F1 decline -> comply -> decline is contested",
           contested([["甲"], [], ["甲"]]) == "甲", "")
     check("F2 decline -> decline has no compliance in between",

@@ -39,7 +39,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "novel-translator" / "scripts
 sys.path.insert(0, str(SCRIPTS))
 
 from lib import config, project
-from lib.pipeline import chapter, state
+from lib.pipeline import chapter, growth, state
 from lib.glossary import store as glossary, verify
 from lib.review import fix
 from lib.llm import consensus as llm_consensus
@@ -483,7 +483,7 @@ def case_faith_hook_is_wired_and_suppressible() -> None:
           "verify_on_faith" in chapter_src.parameters
           and chapter_src.parameters["verify_on_faith"].default is True)
     check("8c the rejection handler exists and is named for its job",
-          hasattr(chapter, "_investigate_glossary_rejection"))
+          hasattr(growth, "_investigate_glossary_rejection"))
 
     parser = translate._build_parser()
     ns = parser.parse_args(["translate", "--chapters", "1", "--no-verify"])

@@ -1,0 +1,221 @@
+{
+  "artifacts": {
+    "chapters.json": [
+      {
+        "file": "CHAPTER_0001.md",
+        "number": 1,
+        "order": 0,
+        "status": "in-progress",
+        "suffix": ""
+      }
+    ],
+    "draft/CHAPTER_0001.lines.json": {
+      "lines": [
+        "Plain line 1.",
+        "Plain line 2.",
+        "Plain line 3.",
+        "Plain line 4.",
+        "Plain line 5."
+      ],
+      "title": "Mock Title"
+    },
+    "draft/CHAPTER_0001.md": "---\ntitle: Mock Title\n---\n\nPlain line 1.\nPlain line 2.\nPlain line 3.\nPlain line 4.\nPlain line 5.\n",
+    "draft/CHAPTER_0001.state.json": {
+      "attempt": 0,
+      "feedback": [],
+      "glossary_fixed": [],
+      "lines": [
+        "Plain line 1.",
+        "Plain line 2.",
+        "Plain line 3.",
+        "Plain line 4.",
+        "Plain line 5."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": null,
+      "stage": "VALIDATE",
+      "term_declines": [],
+      "title": "Mock Title",
+      "updated_at": "<TS>"
+    },
+    "glossary.json": {
+      "terms": []
+    }
+  },
+  "calls": [
+    {
+      "arbitration": null,
+      "chapter": "CHAPTER_0001.md",
+      "job": "translator",
+      "kind": "translate",
+      "max_tokens": 65536,
+      "prompt": "### Terminology\n\nReference the following translations:\n\n(no glossary terms appear in this chapter)\n\n### Task\n\nTranslate the user-facing text within the following JSON data into English, taking the provided background information into consideration.\n\nThe chapter title to translate: \"\"\n\n\nThe source marks each speech on its FIRST and LAST piece only; the pieces in between carry no quotation marks. Reproduce that exactly: open a quotation where the source opens one, close it where the source closes it, and give a piece in between no quotation of its own.\n- lines 1-5: one speech - it opens at 1, closes at 5, and the lines between continue it without marks\n\n### Strict Rules\n\n1. Structure Preservation: You MUST preserve the original JSON structure exactly — an array of {\"i\", \"t\"} objects with EXACTLY 5 entries, in the same order. NEVER merge, split, drop, add, or reorder lines. A line whose input text \"t\" is empty must be returned with an empty \"t\".\n2. Strict Non-Translation: NEVER alter the \"i\" values or the key names. Translate ONLY the \"t\" values.\n3. Terminology: wherever a term from the reference translations above appears, render it exactly as given, adapted naturally for grammar (plurals, possessives). Never copy the reference markup itself into the translation.\n4. Style: the translation style must strictly conform to [a faithful literary translation that preserves the original's tone and register].\n5. Delimiters: retain the exact same number of separator lines (……), bracketed notes (【...】), and standalone punctuation — each on its own line, rendered equivalently. Strictly do not omit, escape, or translate these symbols, and pay close attention to their placement.\n6. Inline markdown formatting (**bold**, *italic*, `code`) is preserved on the translated words.\n7. Speech marks: reproduce the source's quotation marks exactly as the speech structure above describes — open a quotation where the source opens one, close it where the source closes one, and give a piece in between no quotation of its own. A piece the source leaves bare is narration, not speech.\n8. Output ONLY the JSON object {\"title\": \"<translated chapter title>\", \"lines\": [{\"i\": <the SAME i as the input line>, \"t\": \"<translation>\"}]} — no text before or after it, no code fences, no explanations.\n\n\n### Source Data\n\n[{\"i\": 1, \"t\": \"“你好1。\"}, {\"i\": 2, \"t\": \"“你好2。\"}, {\"i\": 3, \"t\": \"“你好3。\"}, {\"i\": 4, \"t\": \"“你好4。\"}, {\"i\": 5, \"t\": \"“你好5。\"}]\n",
+      "schema": "{\"properties\": {\"lines\": {\"items\": {\"properties\": {\"i\": {\"type\": \"integer\"}, \"t\": {\"type\": \"string\"}}, \"required\": [\"i\", \"t\"], \"type\": \"object\"}, \"type\": \"array\"}, \"title\": {\"type\": \"string\"}}, \"required\": [\"title\", \"lines\"], \"type\": \"object\"}"
+    }
+  ],
+  "findings": [],
+  "index": [
+    {
+      "command": "translate",
+      "file": "CHAPTER_0001.md",
+      "number": 1,
+      "phase": "open",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempts": 0,
+      "calls": 0,
+      "elapsed_s": "<ELAPSED>",
+      "outcome": "crashed",
+      "phase": "close",
+      "run_id": "<RUN_ID>",
+      "stages": 0,
+      "tokens": {},
+      "ts": "<TS>"
+    }
+  ],
+  "project_bucket": [],
+  "reports": {
+    "CHAPTER_0001": "# CHAPTER_0001\n\n## Header\n\n- chapter: CHAPTER_0001\n- number: 1\n- source lines: 5\n- outcome: crashed\n- attempts: 0\n- runs covered: 1 (<RUN_ID>)\n\n## Stage timeline\n\n| stage | attempt | round | elapsed_s | began |\n|---|---|---|---|---|\n| TRANSLATE | 1 | 0 | <ELAPSED> | <TS> |\n| VALIDATE | 1 | 0 | - | <TS> (did not end - see outcome) |\n\n## Gate verdicts\n\n_no gate events recorded_\n\n## Calls\n\n_no model calls recorded_\n"
+  },
+  "runs": [
+    {
+      "exc": {
+        "message": "CHAPTER_0001.md: the speech check refused 5 of 5 paragraph(s) (100.0%), above the bound of 5.0% - the run stops here instead of re-translating the book. Check that the translation template carries the {speech_section} block (a template that overrides it leaves the translator untold), or loosen 'refusal_rate_bound'.",
+        "type": "PipelineError"
+      },
+      "outcome": null,
+      "stdout": [
+        "[CHAPTER_0001] [init] TRANSLATE (attempt 1)",
+        "[CHAPTER_0001] [init] VALIDATE (attempt 1)"
+      ]
+    }
+  ],
+  "saves": [
+    {
+      "attempt": 0,
+      "chunks": [
+        [
+          "Plain line 1.",
+          "Plain line 2.",
+          "Plain line 3.",
+          "Plain line 4.",
+          "Plain line 5."
+        ]
+      ],
+      "feedback": [],
+      "glossary_fixed": [],
+      "lines": null,
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": null,
+      "stage": "TRANSLATE",
+      "term_declines": [],
+      "title": "Mock Title"
+    },
+    {
+      "attempt": 0,
+      "feedback": [],
+      "glossary_fixed": [],
+      "lines": [
+        "Plain line 1.",
+        "Plain line 2.",
+        "Plain line 3.",
+        "Plain line 4.",
+        "Plain line 5."
+      ],
+      "notes": null,
+      "patch_attempts": 0,
+      "pipeline": 2,
+      "rejected": null,
+      "stage": "VALIDATE",
+      "term_declines": [],
+      "title": "Mock Title"
+    }
+  ],
+  "tier1": [
+    {
+      "chapter": "CHAPTER_0001.md",
+      "event": "chapter_start",
+      "force": false,
+      "lines": 5,
+      "number": 1,
+      "resume_chunks": 0,
+      "resume_stage": "TRANSLATE",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "TRANSLATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "attempt",
+      "run_id": "<RUN_ID>",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "event": "stage",
+      "phase": "end",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "TRANSLATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "stage",
+      "phase": "begin",
+      "round": 0,
+      "run_id": "<RUN_ID>",
+      "stage": "VALIDATE",
+      "ts": "<TS>"
+    },
+    {
+      "attempts": 0,
+      "calls": 0,
+      "chapter": "CHAPTER_0001.md",
+      "elapsed_s": "<ELAPSED>",
+      "error": "PipelineError: CHAPTER_0001.md: the speech check refused 5 of 5 paragraph(s) (100.0%), above the bound of 5.0% - the run stops here instead of re-translating the book. Check that the translation template carries the {speech_section} block (a template that overrides it leaves the translator untold), or loosen 'refusal_rate_bound'.",
+      "event": "chapter_end",
+      "number": 1,
+      "outcome": "crashed",
+      "run_id": "<RUN_ID>",
+      "stages_run": [],
+      "tokens": {},
+      "ts": "<TS>"
+    }
+  ],
+  "tier2": [
+    {
+      "attempt": 1,
+      "chapter": "CHAPTER_0001.md",
+      "event": "chunk",
+      "hi": 5,
+      "index": 1,
+      "lo": 1,
+      "max_tokens": 65536,
+      "outcome": "ok",
+      "run_id": "<RUN_ID>",
+      "total": 1,
+      "ts": "<TS>"
+    }
+  ],
+  "verify_calls": []
+}
