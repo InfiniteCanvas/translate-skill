@@ -117,7 +117,67 @@ The dispositions above are structural (error semantics, a dropped template edit,
 
 ## D1 — P1 data layer
 
-(pending)
+**Implementer: the root session.** The pinned Flash implementer (`minimax/MiniMax-M3.1-Flash-Preview`) failed with `Token Plan usage limit reached ... (2056)` before writing anything; the advisor tool hit the same error earlier, while all seven `MiniMax-M3` audits succeeded, so the exhausted bucket is model-specific. The user was asked and chose "You implement directly in the checkout". **Recorded deviation from the workflow's model split:** implementation runs on the orchestrator's model; the adversarial audit stays independent on `MiniMax-M3` in a separate session, so the implementer/auditor independence the split exists to protect is preserved.
+
+**Scope — exactly four files, all in the checkout:**
+- `novel-translator/scripts/lib/characters.py` (new, the §8.6 API)
+- `novel-translator/scripts/lib/project.py` (the `characters` path key, one line)
+- `tests/test_characters.py` (new unit suite, 59 checks)
+- `novel-translator/references/file-formats.md` (`## characters.json` section + layout row)
+
+Nothing imports the module yet, so the phase is inert.
+
+**Self-check before the gate.** First unit run: `57 passed, 2 failed`. One failure was a test-ordering mistake (comparing a codepoint-sorted list against a hand-written order). The other was a REAL defect the suite caught: a malformed string `aliases` field was iterated character-by-character, so `"aliases": "乙"` became the matchable `"乙"` and a longer string would become single-character alternatives matching everywhere — exactly the hazard the data-safety lens flagged. Fixed with an `_aliases()` helper that treats a non-list field as absent, applied at all three read sites. Second run: `59 passed, 0 failed`, exit 0.
+
+**Gate (live, orchestrator-run):**
+```
+Set-Location D:\Repos\vibed\translate-skill-wt-characters
+$env:TEMP='D:\Temp\nt-gate'; $env:TMP='D:\Temp\nt-gate'; $env:PYTHONIOENCODING='utf-8'
+uv run D:\Repos\vibed\translate-skill-wt-characters\tests\run_all.py
+```
+Exit **0** — `72 passed, 0 failed (72 script(s), 3657 check(s))`. Against the baseline (`71 / 3598`) that is exactly +1 suite and +59 checks, i.e. the new suite and nothing else moved.
+
+**Isolation:** `check_isolation.py --verify` exit 0 before the gate and exit 0 after — `[ok] main tree uncontaminated (HEAD 69caa91bdc52, source 0 pre-existing)`. `git status` in the checkout shows exactly the four files above.
+
+**Dynamic audit — three lenses on `minimax/MiniMax-M3`** (goal-conformance, conventions, correctness-and-security), scope = the uncommitted diff, gate output supplied as live evidence. **Nine distinct defects, none caught by the green gate.** Several were confirmed by two lenses independently and demonstrated by executed probes, not asserted.
+
+| # | Defect | Sev | Lenses | Fix |
+|---|---|---|---|---|
+| A1 | `apply_updates` built its index from the FILTERED list but indexed the RAW list — with a malformed entry first, the write landed on the malformed entry, the intended character was never touched, and `save_diff` then wrote nothing with no reason | med | 2 | index over the raw list |
+| A2 | `save_diff` could not tell "new source" from "user deleted it mid-chapter" — it re-appended, silently undoing the deletion | med | 1 | `if source in before` → honour the deletion, name it |
+| A3 | `read()` kept only `version`/`characters`, so a `read()`→`save()` round trip deleted every other top-level key | med | 1 | `data = dict(raw)`, replace only `characters` |
+| A4 | the merge silently rewrote malformed optional fields (`aliases: "abc"` → `[]`), contradicting "drop, never coerce" | med | 2 | assign only when the stored field is well-formed or the proposal supplies a value |
+| A5 | the `pronouns` default-fill made a verbatim re-emit of an entry LACKING that key a modification and a stamp — the suite's fixtures all had the key, so the branch was dead across 59 checks | med | 2 | branch removed; only NEW entries get the canonical shape |
+| A6 | a stored newline rendered as a forged second `[Character Voices]` header and a fake bullet inside the prompt | med | 1 | `_oneline()` collapses every rendered value |
+| A7 | `updates=5` raised `TypeError` out of a call site that sits outside every try/except | med | 1 | container type-check returns a reason |
+| A8 | a padded source never matched chapter text and a padded proposal forked a second entry | med | 2 | `_key()` trims for matching/merge/lookup; the stored field is never rewritten, so the disk-wins comparison stays verbatim |
+| A9 | check 4g ("the changed guard…") exited at `if not modified` and never reached `if changed:` — replacing the guard with `if modified:` kept all 59 green | med | 1 | rewritten with a non-empty `modified` and a byte assertion |
+
+Lows closed: duplicate sources deduped at read; `contextual` total on a None cap/body; a `modified` source absent from the sheet now reported; doc gaps (`render_known`, the guidance text, the cap value 15, the `read`-vs-`load` rationale, trimmed-key and voice-cap semantics); rationale de-duplicated out of the module docstring into the mirror; the banned-token check narrowed to the shipped guidance line as the doc claims.
+
+**Refuted / documented, not changed:** `read` vs `load` naming is a deliberate §7 decision (a bare `load` cannot distinguish missing from unreadable) — the reason is now in the mirror. Unicode normalization stays at `glossary.json` parity. A non-`CHAPTER_RE` stamp sorting as recency 0 is the specified rule, now documented.
+
+**Delta re-audit of the fixes** (`vt-auditor`, `MiniMax-M3`): verified **eight of nine closed by execution**, and found one defect the fixes themselves introduced —
+
+| # | Defect | Sev | Fix |
+|---|---|---|---|
+| ΔA | fix A8's dedupe kept the FIRST duplicate while `save_diff`'s disk index mapped to the LAST, so an update to a duplicated character was dropped and blamed on an edit that never happened | med | one `_first_index()` helper, first-wins in `apply_updates`, `disk_index`, `live` and `snapshot` |
+| ΔB | three doc-precision gaps: "lossless round trip" vs "stay on disk"; the voice-cap parenthetical; "a well-formed value" vs the code's truthiness test | low | mirror corrected to the code's exact behaviour |
+| ΔC | totality did not cover a non-dict sheet or a None cap (reachable path already safe) | low | guards added; every public entry point total |
+
+The delta auditor also confirmed 4g and 6d now prove their claims (it ran 4g's falsifier), and hashed both trees before/after its probes: 271 files, SHA-256 `0b2741b5…d86a2` unchanged, no `__pycache__`.
+
+**Final gate — three consecutive runs, per AGENTS.md's "one green run is not evidence of green":**
+```
+RUN 1: 72 passed, 0 failed (72 script(s), 3680 check(s))  GATE_EXIT_1=0
+RUN 2: 72 passed, 0 failed (72 script(s), 3680 check(s))  GATE_EXIT_2=0
+RUN 3: 72 passed, 0 failed (72 script(s), 3680 check(s))  GATE_EXIT_3=0
+```
+3680 = the 3598 baseline + the suite's 82 checks (59 → 76 → 82 across the two fix passes). An earlier pair of repeats was CANCELLED mid-run because further fixes landed and they would have tested a mix of old and new code.
+
+**Isolation:** `--verify` exit 0 at every boundary — before the first gate, after it, before the fix gate, after it, and after the triple run. `git status` in the checkout shows exactly the four intended files throughout.
+
+**D1 closed.** P1 is ready to commit; no migration is owed in this phase (§9 assigns v021 to P2, and P1 touches neither DEFAULTS nor assets/templates).
 
 ## D2 — P2 job, init, migration, templates
 

@@ -55,6 +55,7 @@ def paths(project_dir: Path) -> dict:
         "novel_info": root / "novel_info.json",
         "manifest": root / "chapters.json",
         "glossary": root / "glossary.json",
+        "characters": root / "characters.json",
         "tn_history": root / "tn_history.json",
         "story_state": root / "story_state.json",
         "notes": root / "notes",

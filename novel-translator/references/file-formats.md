@@ -22,6 +22,7 @@ drift comparison.
 ├── style.md             active style guide (copied from a preset at init, hand-editable)
 ├── chapters.json        manifest: every chapter, its order and status (rebuilt by init and sync)
 ├── glossary.json        translation glossary (seeded + model-grown)
+├── characters.json      character and voice sheet (long-range identity: aliases, pronouns, register, address forms)
 ├── tn_history.json      translation-note history (powers the 10-chapter rule)
 ├── story_state.json     rolling story-so-far recaps (one entry per chapter; injected as translator context)
 ├── review-report.md     indexed review findings (`review glossary`: machine-applicable vs needs-manual-review sections; `review notes`: advisory note-quality findings; frontmatter counts; regenerated per run by whichever tier ran last)
@@ -1613,6 +1614,151 @@ retranslated — the recap is advisory context, never a gate. Everything the
 pipeline writes here lands inside the chapter's own
 `translate: chapter NNNN (translated)` commit (run_range commits after
 run_chapter returns); there is no separate commit.
+
+## characters.json
+
+```jsonc
+{
+  "version": 1,
+  "characters": [
+    {
+      "source": "林凡",                     // canonical source-language name; the unique key
+      "aliases": ["凡哥", "林师兄"],         // source-script nicknames and titles, matched alongside source
+      "name": "Lin Fan",                    // canonical English name
+      "pronouns": "he/him",                 // "he/him" | "she/her" | "they/them" | "unknown"
+      "voice": "terse, dryly sarcastic; formal with elders",   // speech register cue, <= 160 characters
+      "address_forms": {                    // target's source name -> how this character addresses them
+        "苏婉": "calls her 'Junior Sister Su' publicly, 'Wan'er' in private"
+      },
+      "first_seen_chapter": "CHAPTER_0001.md",    // set once, never rewritten
+      "last_updated_chapter": "CHAPTER_0012.md"   // stamped only when a field value actually changed
+    }
+  ]
+}
+```
+
+Long-range character identity, kept separately from the rolling recap so the
+recap stays plot-only. The sheet is **advisory context, never a gate**: only the
+characters that actually appear in a chapter's source are injected into that
+chapter's prompts, and nothing about the sheet can fail a chapter.
+
+**Matching** reuses `glossary.contextual`'s cross-entry longest-first alternation
+over every `source` and `aliases` string, so a longer compound consumes its
+characters and a nested shorter name is never also credited for that occurrence;
+a string owned by two characters credits each once per occurrence. The
+delegation is **uncapped** — `glossary.contextual` sorts `(-count, source)` and
+truncates at its own cap, which would discard the recency tie-break before this
+ranking saw it — and the result is then ranked by occurrence count desc,
+`last_updated_chapter` recency desc, then `source` asc, and only then capped.
+Recency is the chapter number when the stamp matches `CHAPTER_RE`
+(`^CHAPTER_([0-9]{4})\.md$`) and **0 otherwise**, so a hand-renamed stamp sorts
+as oldest rather than raising.
+
+**The key is the TRIMMED source.** Matching, merging and lookup all key on
+`source.strip()`, while the stored `source` field of an existing entry is never
+rewritten. A hand-written padded entry therefore still matches chapter text and
+still merges with its canonical proposal instead of forking a second entry, and
+the disk-wins comparison stays a verbatim comparison against the snapshot.
+Unicode normalization is NOT applied — an NFD-stored name and an NFC body do not
+match — which is `glossary.json` parity, not a new hazard.
+
+**Storage.** Reads are BOM-tolerant (`utf-8-sig`); writes go through
+`project.atomic_write_text` with `ensure_ascii=False, indent=2` and one trailing
+newline — the `glossary.save` convention.
+
+**Read policy — drop, never coerce.** A missing file gives an empty sheet and no
+reason. An unreadable or wrong-shaped file gives an empty sheet plus a short
+reason. A readable file keeps its well-formed entries **and every other top-level
+key**. A `read()` → `save()` round trip is lossless for those keys and for the
+well-formed entries; malformed and duplicate entries are dropped from the SHEET,
+so only `save_diff()`'s raw re-read preserves them on disk. An entry is well-formed when
+it is an object with a non-blank string `source`; a malformed OPTIONAL field (a
+numeric `voice`, a string `aliases`) is left exactly as read and ignored by the
+matcher and the renderers rather than rewritten. A string `aliases` field is
+treated as absent, not iterated — iterating it would turn one malformed field
+into single-character matchables that match everywhere. A duplicated trimmed
+source keeps the FIRST entry and drops the later copies. Malformed and duplicate
+entries are counted in the reason and **stay on disk**. The library prints
+nothing; the caller owns the console line and its chapter tag. An empty sheet
+WITH a reason means no model call should be spent on a result that cannot be
+persisted; a non-empty sheet with a reason is usable.
+
+The entry point is `read()` rather than `glossary.load()`'s `load()` on purpose:
+the stage must distinguish "missing" from "unreadable" to decide whether to spend
+a model call, and a bare `load` returning an empty dict cannot.
+
+**Merge policy.** Proposals merge by trimmed `source`: `aliases` union
+(order-preserving, deduped); `pronouns` set only when non-blank and never
+downgrading a known pronoun to `"unknown"`, and **no default is injected into an
+existing entry that omits the key** — only a NEW entry gets the canonical shape, so
+a verbatim re-emit of a hand-written entry stays unmodified; `voice` replaced only
+by a non-blank value, with the 160-character cap enforced on the value WRITTEN
+— so an over-long hand-written voice is normalized only when the proposal itself
+supplies a voice, never by a proposal that merely touches the entry; `address_forms` merged per target, a blank form never removing one;
+`first_seen_chapter` preserved. A malformed optional field on a kept entry is
+left as read **unless the proposal itself supplies a NON-EMPTY well-formed value
+for that field**, which repairs it; a proposal that says nothing about the field,
+or supplies an empty container, never rewrites it. `name` is forced to the glossary's `translation`
+ONLY when a glossary entry's own `source` equals that source exactly and its
+`translation` is non-blank — a VARIANT match does not pin, because that means the
+character's source is an alias of some other term whose translation is not this
+character's name. An absent or blank proposed `name` leaves the stored one alone.
+A row that is not an object with a non-blank string `source`, or that carries a
+malformed optional field, is skipped with a reason and the other rows still land.
+Rows beyond the per-chapter cap (`DEFAULT_MAX_UPDATES = 15`) are skipped with a
+reason naming the cap, so nothing is dropped invisibly. A non-list `updates`
+CONTAINER returns a reason rather than raising — the call site sits outside every
+try/except, so a model response of `{"updates": 5}` must not fail the chapter.
+`{"updates": []}` writes nothing.
+
+**Concurrent-edit safety.** Two invariants carry the promise that a manual edit
+made while a chapter is in flight is never overwritten:
+
+- `snapshot()` stores deep COPIES and `apply_updates()` REPLACES entry dicts,
+  never mutating one in place and never touching an entry no proposal names. The
+  glossary's own snapshot holds references and is safe only because
+  `glossary.upsert` replaces the dict; with references plus in-place mutation
+  every diff would be identity-equal and a flush would persist nothing while
+  reporting success. An entry joins the modified set only when a field VALUE
+  changed, so a verbatim re-emit is neither a modification nor a stamp.
+- `save_diff()` re-reads the file **RAW**, so entries `read()` dropped survive on
+  disk, and carries only the modified entries onto that fresh copy. Precedence:
+  an entry the stage did not modify keeps the file's value; an entry it DID
+  modify takes the stage's value unless the on-disk entry also differs from the
+  chapter-start snapshot, in which case the **manual edit wins** and a reason
+  names it. A single entry the user DELETED mid-chapter is honoured too: a
+  modified source that was in the snapshot but is absent from the disk is not
+  re-appended, and a reason names the deletion. A file that vanished mid-chapter
+  while the snapshot was non-empty writes nothing rather than resurrecting a
+  partial sheet. A `changed` guard means a chapter whose every change was rejected
+  by a concurrent edit neither reformats the file nor moves its mtime.
+
+**Rendering.** `render_section()` builds the injected block: the header
+`[Character Voices]`, one line per matched character —
+`- {name} ({source} / {alias} ..., {pronouns}): {voice}` plus
+` Address: {target} -> {form}; ...` when address forms exist — and one closing
+guidance line. Empty or `"unknown"` pronouns drop the pronoun clause, an empty voice
+drops the voice clause, an empty name falls back to `source`. No timestamps, no
+counts. **Every stored value is collapsed to a single line** before rendering, so
+one newline in a model-authored voice cannot forge a second header or a fake
+bullet inside the prompt. With no matching character the block is `""` and the
+prompt bytes are unchanged.
+
+The guidance line is **prompt-agnostic**: the block reaches TRANSLATE, FAITH and
+PATCH, whose numbered task lists differ, so it names no task number and no verdict
+rule, and it adds no failure condition. It reads: "These entries record what
+earlier chapters established; use them as evidence for pronoun and register
+consistency." It is shipped text and carries none of the tokens the test fakes
+route on (`verdict`, `terms`, `notes`, `note`, `recap`, `### Source Data`,
+`Flagged Terms`). Model-authored entry values are NOT constrained by that ban —
+the caller's fakes route on `job` first for exactly that reason.
+
+`render_known()` is the second renderer: the same matched SET as a JSON array
+(`ensure_ascii=False`) of `source`, `aliases`, `name`, `pronouns`, `voice` and
+`address_forms`, for the extraction prompt's `known_characters`. It is a larger
+rendering of the same set — roughly 1.4x the compact block — and `json.dumps`
+escapes newlines and quotes, so this payload cannot break the prompt's structure.
+Both renderers return `""` for an empty match list.
 
 ## notes/<stem>.json (translator's-note sidecar)
 
